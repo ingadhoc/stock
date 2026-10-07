@@ -45,6 +45,7 @@ Stock UX
 #. Report which row, product or column an inventory import cannot take, instead of one message for the whole file, and refuse the columns that would move stock with no move behind them.
 #. Offer an import template for inventory adjustments carrying the column that identifies each stock line, only columns an adjustment can take, and the export/fill/re-import order of work.
 #. Only users with "Inventory Adjustments" can move stock from or to an inventory adjustment location. Scrapping and removing parts in a repair are not adjustments and keep working without it.
+#. Warn, without blocking, when archiving a storable product (template or variant) that still has stock in internal or transit locations, or pending stock moves.
 
 Installation
 ============
