@@ -24,7 +24,7 @@ class TestReceiptBeforeBill(TestStockCurrencyValuationCommon):
                                 "product_id": self.product.id,
                                 "product_qty": qty,
                                 "price_unit": price_unit,
-                                "product_uom_id": self.uom_unit.id,
+                                "uom_id": self.uom_unit.id,
                                 "date_planned": date_str,
                             }
                         )
