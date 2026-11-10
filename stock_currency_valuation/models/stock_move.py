@@ -186,17 +186,9 @@ class StockMove(models.Model):
                     base_value_in_currency = base_value * move.picking_id.currency_rate
                     move.value_in_currency = base_value_in_currency + lc_value_in_currency
                 else:
-                    # ``valuation_currency_id`` comes from the product category and is
-                    # company-dependent: resolved off the move's own company, not the
-                    # ambient one, which can be another company entirely under
-                    # account_multicompany_ux.
-                    move_in_company = move.with_company(move.company_id)
-                    base_value_in_currency = move_in_company.company_id.currency_id._convert(
-                        from_amount=base_value,
-                        to_currency=move_in_company.valuation_currency_id,
-                        company=move.company_id,
-                        date=move.date,
-                    )
+                    base_value_in_currency = move._get_purchase_value_in_currency(base_value)
+                    if base_value_in_currency is None:
+                        base_value_in_currency = move._convert_to_valuation_currency(base_value, move.date)
                     move.value_in_currency = base_value_in_currency + lc_value_in_currency
 
         # Recompute the standard price, con la compañía de cada move (no la ambiente)
@@ -204,3 +196,86 @@ class StockMove(models.Model):
             self.env["product.product"].with_context(skip_standard_price_in_currency=False).browse(
                 product_ids
             ).with_company(company_id)._update_standard_price()
+
+    def _convert_to_valuation_currency(self, amount, date):
+        # The valuation currency is company-dependent: resolved off the move's own company,
+        # not the ambient one, which can be another company under account_multicompany_ux.
+        self.ensure_one()
+        move = self.with_company(self.company_id)
+        return move.company_id.currency_id._convert(
+            from_amount=amount,
+            to_currency=move.valuation_currency_id,
+            company=move.company_id,
+            date=date,
+        )
+
+    def _get_purchase_value_in_currency(self, base_value):
+        """Value in the secondary currency of a purchase receipt without manual rate, or
+        ``None`` when the move has no purchase line.
+
+        Mirror of the core's ``_get_value_from_account_move`` and
+        ``_get_value_from_quotation``, with the same split between the billed and the not
+        billed quantity:
+
+        - billed, every bill in the valuation currency: the amount of the bills;
+        - billed, order in the valuation currency: the order's price, while the company
+          currency amount comes from the bill;
+        - billed, otherwise: the bill's company currency amount at the bill date;
+        - not billed: the order's price if the order is in the valuation currency, or the
+          company currency amount at the move date.
+        """
+        self.ensure_one()
+        line = self.purchase_line_id
+        if not line:
+            return None
+        currency = self.with_company(self.company_id).valuation_currency_id
+        order_in_currency = line.order_id.currency_id == currency
+        quantity = self._get_valued_qty()
+        billed = self._get_value_from_account_move(quantity)
+        billed_qty, billed_value = billed["quantity"], billed["value"]
+        value = 0.0
+        if billed_qty:
+            bills = line.invoice_lines.filtered(lambda aml: aml.move_id.state == "posted")
+            if all(aml.currency_id == currency for aml in bills):
+                sign = {"in_invoice": 1, "in_refund": -1}
+                value_in_company_currency = sum(sign.get(aml.move_type, 0) * self._get_value_from_bill(aml) for aml in bills)
+                value_in_bill_currency = sum(
+                    sign.get(aml.move_type, 0) * self._get_value_from_bill(aml) * aml.currency_rate for aml in bills
+                )
+                if value_in_company_currency:
+                    value += billed_value * value_in_bill_currency / value_in_company_currency
+            elif order_in_currency:
+                value += billed_qty * self._get_purchase_price_unit_in_order_currency()
+            else:
+                bill_date = max(bills.move_id.mapped(lambda bill: bill.invoice_date or bill.date))
+                value += self._convert_to_valuation_currency(billed_value, bill_date)
+        not_billed_qty = quantity - billed_qty
+        if not_billed_qty > 0:
+            if order_in_currency:
+                value += not_billed_qty * self._get_purchase_price_unit_in_order_currency()
+            else:
+                value += self._convert_to_valuation_currency(base_value - billed_value, self.date)
+        return currency.round(value)
+
+    def _get_purchase_price_unit_in_order_currency(self):
+        """``purchase.order.line._get_stock_move_price_unit`` without the conversion to the
+        company currency."""
+        self.ensure_one()
+        line = self.purchase_line_id
+        price_unit = line.price_unit_discounted
+        if line.tax_ids:
+            qty = line.product_qty or 1
+            price_unit = (
+                line.tax_ids.compute_all(
+                    price_unit,
+                    currency=line.order_id.currency_id,
+                    quantity=qty,
+                    product=line.product_id,
+                    partner=line.order_id.partner_id,
+                    rounding_method="round_globally",
+                )["total_void"]
+                / qty
+            )
+        if line.uom_id != line.product_id.uom_id:
+            price_unit = price_unit / line.uom_id.factor * line.product_id.uom_id.factor
+        return price_unit
