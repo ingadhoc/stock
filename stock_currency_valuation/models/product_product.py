@@ -217,28 +217,81 @@ class productProduct(models.Model):
         return std_price_by_product_id, value_by_product_id
 
     def _run_fifo_in_currency(self, at_date=None, lot=None):
-        """Twin of _run_fifo: translates the FIFO stack value (company currency) to the
-        valuation currency using today's exchange rate."""
+        """Twin of ``_run_fifo`` (without ``correction``): the remaining FIFO layers at their
+        own ``value_in_currency``.
+
+        Converting the company-currency value instead applies one rate to layers that came
+        in at different rates.
+        """
         std_price_in_currency_by_product_id = {}
         value_in_currency_by_product_id = {}
-        for product in self:
-            quantity = product.qty_available
-            value = product._run_fifo(at_date=at_date, lot=lot)[1].get(product.id, 0)
-            if value and product.valuation_currency_id:
-                # product.company_id is empty on shared products and _convert would then apply rate 1
-                company = product.company_id or self.env.company
-                value_in_currency = company.currency_id._convert(
-                    from_amount=value,
-                    to_currency=product.valuation_currency_id,
-                    company=company,
-                    date=fields.Date.today(),
-                )
-            else:
-                value_in_currency = 0
-            std_price = value_in_currency / quantity if quantity else 0
-            std_price_in_currency_by_product_id[product.id] = std_price
-            value_in_currency_by_product_id[product.id] = value_in_currency
+        products = self.sudo()._with_valuation_context()
+        if at_date:
+            products = products.with_context(to_date=at_date)
+            if lot:
+                lot = lot.with_context(to_date=at_date)
+        for product in products:
+            quantity = lot.product_qty if lot else product.qty_available
+            std_price = product.standard_price_in_currency
+            if product.uom_id.compare(quantity, 0) < 0:
+                if at_date:
+                    last_in = product._get_last_in(at_date)
+                    last_in_qty = last_in._get_valued_qty() if last_in else 0
+                    std_price = last_in.value_in_currency / last_in_qty if last_in_qty else std_price
+                std_price_in_currency_by_product_id[product.id] = std_price
+                value_in_currency_by_product_id[product.id] = quantity * std_price
+                continue
+            fifo_stack, qty_on_first_move = product._get_fifo_stack(lot=lot, at_date=at_date)
+            value = 0
+            for index, move in enumerate(fifo_stack):
+                if index == 0 and qty_on_first_move:
+                    full_qty = move._get_valued_qty()
+                    value += move.value_in_currency * qty_on_first_move / full_qty if full_qty else 0
+                elif lot:
+                    full_qty = move._get_valued_qty()
+                    value += move.value_in_currency * move._get_valued_qty(lot=lot) / full_qty if full_qty else 0
+                else:
+                    value += move.value_in_currency
+            std_price_in_currency_by_product_id[product.id] = value / quantity if quantity else std_price
+            value_in_currency_by_product_id[product.id] = value
         return std_price_in_currency_by_product_id, value_in_currency_by_product_id
+
+    def _get_fifo_value_in_currency(self, quantity, lot=None, stack_size_extra_qty=0):
+        """Twin of ``_get_fifo_value``: the value in currency of the next outgoing
+        ``quantity``, consuming the same layers in the same order and proportion as the
+        core, at their own ``value_in_currency``."""
+        self.ensure_one()
+        if self.uom_id.compare(quantity, 0) <= 0:
+            return quantity * self.standard_price_in_currency
+
+        fifo_cost = 0
+        fifo_stack, qty_on_first_move = self._get_fifo_stack(lot=lot, stack_size_extra_qty=stack_size_extra_qty)
+        last_move = False
+        while quantity > 0 and fifo_stack:
+            move = fifo_stack.pop(0)
+            last_move = move
+            if qty_on_first_move:
+                in_qty = qty_on_first_move
+                in_value = move.value_in_currency * in_qty / move._get_valued_qty()
+                qty_on_first_move = 0
+            else:
+                in_qty = move._get_valued_qty(lot=lot)
+                in_value = move.value_in_currency
+                if lot:
+                    valued_qty = move._get_valued_qty()
+                    in_value = in_value * in_qty / valued_qty if valued_qty else 0
+            if in_qty > quantity:
+                in_value = in_value * quantity / in_qty
+                in_qty = quantity
+            fifo_cost += in_value
+            quantity -= in_qty
+        # Same extrapolation as the core when more quantity is required than available
+        if quantity > 0:
+            if last_move and last_move.quantity:
+                fifo_cost += quantity * (last_move.value_in_currency / last_move.quantity)
+            else:
+                fifo_cost += quantity * self.standard_price_in_currency
+        return fifo_cost
 
     def _run_avco_in_currency(self, at_date=None, lot=None, force_recompute=False, correction=False):
         """Twin of _run_avco, replaying value_in_currency. With ``correction`` it rewrites
@@ -368,19 +421,18 @@ class productProduct(models.Model):
                 continue
 
             if cost_method == "fifo":
-                # Para FIFO: ratio entre standard_price_in_currency y standard_price
-                # proporcional al último precio de entrada, usando la tasa de la moneda actual.
+                # Same rule as the core: remaining layers / quantity, or the last incoming
+                # price when there is no stock left.
+                new_prices_in_currency = products._run_fifo_in_currency()[0]
                 for product in products:
                     qty_available = product._with_valuation_context().qty_available
-                    if product.uom_id.compare(qty_available, 0) > 0 and product.standard_price:
-                        # Calcular usando la tasa de cambio actual entre company_currency y valuation_currency
-                        company = product.company_id or self.env.company
-                        new_price_in_currency = company.currency_id._convert(
-                            from_amount=product.standard_price,
-                            to_currency=product.valuation_currency_id,
-                            company=company,
-                            date=fields.Date.today(),
-                        )
+                    new_price_in_currency = None
+                    if product.uom_id.compare(qty_available, 0) > 0:
+                        new_price_in_currency = new_prices_in_currency.get(product.id)
+                    elif last_in := product._get_last_in():
+                        if last_in_qty := last_in._get_valued_qty():
+                            new_price_in_currency = last_in.value_in_currency / last_in_qty
+                    if new_price_in_currency is not None:
                         product.with_context(
                             disable_auto_revaluation=True
                         ).sudo().standard_price_in_currency = new_price_in_currency
