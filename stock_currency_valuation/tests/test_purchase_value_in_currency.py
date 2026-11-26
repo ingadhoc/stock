@@ -96,3 +96,31 @@ class TestPurchaseValueInCurrency(TestStockCurrencyValuationCommon):
         self._bill(po, self.DAY_3, 110000.0)
         self._assert_almost(move.value, 1100000.0)
         self._assert_almost(move.value_in_currency, 1000.0)
+
+    def test_order_in_currency_with_manual_rate_not_billed(self):
+        """A USD order received with a manual rate, as in 18 (gl, 16/11 in #76658): the
+        amount in currency is the order's and the pesos come from that rate, not from the
+        rate of the date (day 3 is at 1.500). USD 1.000 at 1.000 is 1.000.000 pesos."""
+        _po, move = self._receipt(10, 100.0, self.DAY_3, self.secondary_currency, inverse_rate=self.INVERSE_D1)
+        self._assert_almost(move.value, 1000000.0)
+        self._assert_almost(move.value_in_currency, 1000.0)
+        self._assert_almost(self._product().standard_price_in_currency, 100.0)
+
+    def test_order_in_currency_with_manual_rate_billed(self):
+        """Once billed, the pesos are the bill's and the amount in currency stays the
+        order's: the manual rate no longer applies (gl, 16/11 in #76658)."""
+        po, move = self._receipt(10, 100.0, self.DAY_3, self.secondary_currency, inverse_rate=self.INVERSE_D1)
+        self._bill(po, self.DAY_3, 100.0)
+        self._assert_almost(move.value, 1000.0 * self.INVERSE_D3)
+        self._assert_almost(move.value_in_currency, 1000.0)
+
+    def test_order_in_currency_received_before_the_bill_of_an_earlier_date(self):
+        """Received on day 2 (1.200) with the rate of day 1 typed on the receipt, billed
+        with date of day 1: the amount in currency is the order's all along, and the pesos
+        go from the receipt rate to the bill's (ticket 132361, ingadhoc/stock#1147)."""
+        po, move = self._receipt(10, 10.0, self.DAY_2, self.secondary_currency, inverse_rate=self.INVERSE_D1)
+        self._assert_almost(move.value, 100000.0)
+        self._assert_almost(move.value_in_currency, 100.0)
+        self._bill(po, self.DAY_1, 10.0)
+        self._assert_almost(move.value, 100.0 * self.INVERSE_D1)
+        self._assert_almost(move.value_in_currency, 100.0)

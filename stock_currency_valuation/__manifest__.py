@@ -11,6 +11,7 @@
         "stock_account",
         "stock_account_ux",
         "stock_landed_costs",
+        "purchase_stock",
         "product_replenishment_cost",
     ],
     "data": [

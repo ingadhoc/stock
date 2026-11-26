@@ -79,32 +79,6 @@ class StockMove(models.Model):
         adjustment = self.env["product.value"].sudo().search(domain, order="date desc, id desc", limit=1)
         return adjustment.value_in_currency if adjustment else None
 
-    def _is_valued_from_foreign_quotation(self):
-        """Whether the core values this move from a purchase order in the valuation currency,
-        with no vendor bill yet.
-
-        Then the company currency value is the order amount converted at the rate of the
-        move date (see purchase_stock ``_get_value_from_quotation``), not at the rate of the
-        receipt. Applying the receipt rate to it would mix two rates: the value in currency
-        has to undo the same conversion instead, which gives back the order amount. Once the
-        bill is posted, the value comes from it and the receipt rate applies again.
-
-        An order in a third currency keeps the rate typed on the receipt: undoing the
-        conversion would not give back the order amount there, only drop that rate.
-        """
-        self.ensure_one()
-        # purchase_stock is not a dependency of this module.
-        if "purchase_line_id" not in self._fields:
-            return False
-        order = self.purchase_line_id.order_id
-        if (
-            not order
-            or order.currency_id == self.company_id.currency_id
-            or order.currency_id != self.with_company(self.company_id).valuation_currency_id
-        ):
-            return False
-        return not self._get_value_from_account_move(self._get_valued_qty())["quantity"]
-
     def _set_value(self, recompute_date=None, skip_check=False):
         # AVCO en moneda secundaria ANTES de que super() dispare _update_standard_price.
         # Los OUT (con o sin picking) y los ajustes de entrada sin picking valúan
@@ -145,7 +119,15 @@ class StockMove(models.Model):
         # Same moves stock_account_ux leaves out of the revaluation on invoicing.
         skip_migrated = self.env.context.get("skip_migrated_stock_revaluation")
 
+        # FIFO: same bookkeeping as the core's _set_value. super() already took these
+        # outgoing moves out of the stock, so the stack starts as before they left.
+        fifo_qty_already_processed = defaultdict(float)
         for move in self:
+            product = move.product_id.with_company(move.company_id)
+            if move.is_out and product.cost_method == "fifo" and not product.lot_valuated:
+                fifo_qty_already_processed[product.id] -= move._get_valued_qty()
+
+        for move in self.sorted(key=lambda m: (m.date, m.id)):
             if skip_migrated and move.stock_valuation_migrated and (move.is_in or move.is_dropship):
                 continue
             if move.with_company(move.company_id).valuation_currency_id and move.value:
@@ -169,7 +151,17 @@ class StockMove(models.Model):
                     continue
 
                 std_price_in_currency = std_price_in_currency_before.get(move.product_id.id, 0)
-                if move._is_out():
+                product = move.product_id.with_company(move.company_id)
+                if move._is_out() and product.cost_method == "fifo" and not product.lot_valuated:
+                    # The same layers the core consumes, at their own value in currency.
+                    valued_qty = move._get_valued_qty()
+                    move.value_in_currency = -product._get_fifo_value_in_currency(
+                        valued_qty, stack_size_extra_qty=-fifo_qty_already_processed[product.id]
+                    )
+                    fifo_qty_already_processed[product.id] += valued_qty
+                    # As the core: a FIFO delivery changes the cost of what is left.
+                    products_to_recompute_by_company[move.company_id.id].add(product.id)
+                elif move._is_out():
                     # OUT (entregas, devoluciones a proveedor, etc.): se valúan siempre al AVCO
                     # en moneda secundaria vigente, igual que el core los valúa al standard_price
                     # en moneda de compañía. Esto preserva el promedio. Negativo, como move.value.
@@ -182,7 +174,21 @@ class StockMove(models.Model):
                 elif not move.picking_id:
                     # Ajustes sin picking (inventario, scrap, producción): al AVCO vigente.
                     move.value_in_currency = move._get_valued_qty() * std_price_in_currency
-                elif move.picking_id.currency_rate and not move._is_valued_from_foreign_quotation():
+                elif move.origin_returned_move_id.is_out:
+                    # A customer return comes back at the value it went out with, as the
+                    # core does in company currency (_get_value_from_returns).
+                    origin_move = move.origin_returned_move_id
+                    origin_qty = origin_move._get_valued_qty()
+                    base_value_in_currency = (
+                        abs(origin_move.value_in_currency) * move._get_valued_qty() / origin_qty if origin_qty else 0
+                    )
+                    move.value_in_currency = base_value_in_currency + lc_value_in_currency
+                elif move._is_purchase_in_valuation_currency():
+                    # The amount in currency is the purchase's own, from the bill or the
+                    # order; a manual rate on the receipt only moves the company amount
+                    # (see _get_value_from_quotation).
+                    move.value_in_currency = move._get_purchase_value_in_currency(base_value) + lc_value_in_currency
+                elif move.picking_id.currency_rate:
                     base_value_in_currency = base_value * move.picking_id.currency_rate
                     move.value_in_currency = base_value_in_currency + lc_value_in_currency
                 else:
@@ -208,6 +214,33 @@ class StockMove(models.Model):
             company=move.company_id,
             date=date,
         )
+
+    def _is_purchase_in_valuation_currency(self):
+        """Whether the move comes from a purchase order in its valuation currency."""
+        self.ensure_one()
+        currency = self.with_company(self.company_id).valuation_currency_id
+        return bool(currency and self.purchase_line_id.order_id.currency_id == currency)
+
+    def _get_value_from_quotation(self, quantity):
+        """A purchase in the valuation currency with a manual rate on the receipt takes its
+        company amount from that rate while it is not billed, as in 18: USD 1.000 at 40 is
+        40.000. The core converts at the move date instead. Once billed, the bill rules
+        (``_get_value_from_account_move`` comes first in ``_get_value_data``)."""
+        data = super()._get_value_from_quotation(quantity)
+        rate = self.picking_id.currency_rate
+        if not (data["quantity"] and rate and self.purchase_line_id and self._is_purchase_in_valuation_currency()):
+            return data
+        value = self._get_purchase_price_unit_in_order_currency() * self._get_cost_ratio(data["quantity"]) / rate
+        data["value"] = value
+        data["description"] = self.env._(
+            "%(value)s for %(quantity)s %(unit)s from %(quotation)s (not billed, at the receipt rate %(rate)s)",
+            value=self.company_currency_id.format(data["value"]),
+            quantity=data["quantity"],
+            unit=self.product_id.uom_id.name,
+            quotation=self.purchase_line_id.order_id.display_name,
+            rate=self.picking_id.inverse_currency_rate,
+        )
+        return data
 
     def _get_purchase_value_in_currency(self, base_value):
         """Value in the secondary currency of a purchase receipt without manual rate, or
@@ -238,7 +271,9 @@ class StockMove(models.Model):
             bills = line.invoice_lines.filtered(lambda aml: aml.move_id.state == "posted")
             if all(aml.currency_id == currency for aml in bills):
                 sign = {"in_invoice": 1, "in_refund": -1}
-                value_in_company_currency = sum(sign.get(aml.move_type, 0) * self._get_value_from_bill(aml) for aml in bills)
+                value_in_company_currency = sum(
+                    sign.get(aml.move_type, 0) * self._get_value_from_bill(aml) for aml in bills
+                )
                 value_in_bill_currency = sum(
                     sign.get(aml.move_type, 0) * self._get_value_from_bill(aml) * aml.currency_rate for aml in bills
                 )
