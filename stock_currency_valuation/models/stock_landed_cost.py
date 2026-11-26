@@ -128,3 +128,21 @@ class StockValuationAdjustmentLines(models.Model):
                 precision_rounding=line.valuation_currency_id.rounding,
             )
             line.final_cost_in_currency = line.former_cost_in_currency + line.additional_landed_cost_in_currency
+
+    def _create_account_move_line(self, credit_account_id, debit_account_id, remaining_qty):
+        """The stock valuation line of the landed cost entry carries the additional cost in
+        the valuation currency, as the move's value in currency does. The counterpart stays
+        as the core builds it: it is cleared by the landed cost bill, in its own currency."""
+        commands = super()._create_account_move_line(credit_account_id, debit_account_id, remaining_qty)
+        currency = self.valuation_currency_id
+        amount = self.additional_landed_cost_in_currency
+        if not currency or currency.is_zero(amount) or debit_account_id == credit_account_id:
+            return commands
+        for command in commands:
+            vals = command[2]
+            if vals.get("account_id") != debit_account_id:
+                continue
+            balance = vals.get("debit", 0.0) - vals.get("credit", 0.0)
+            if (balance >= 0) == (amount >= 0):
+                vals.update({"currency_id": currency.id, "amount_currency": amount})
+        return commands

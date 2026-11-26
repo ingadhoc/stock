@@ -179,6 +179,15 @@ class productProduct(models.Model):
             else:
                 product = move.product_id.with_company(move.company_id)
                 move.value_in_currency = move._get_valued_qty(signed=True) * product.standard_price_in_currency
+        if products:
+            self.env["stock.move"].search(
+                [
+                    ("product_id", "in", products.ids),
+                    ("company_id", "=", self.env.company.id),
+                    ("date", ">=", boundary),
+                    ("account_move_id", "!=", False),
+                ]
+            )._sync_entry_amount_currency()
         return changed_moves
 
     def _run_standard_in_currency(self, at_date=None, lot=None, correction=False):
