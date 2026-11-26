@@ -103,6 +103,7 @@ class StockMove(models.Model):
         )
         if not is_replay:
             self._set_value_in_currency(std_price_in_currency_before)
+            self._sync_entry_amount_currency()
         return res
 
     def _set_value_in_currency(self, std_price_in_currency_before):
@@ -202,6 +203,39 @@ class StockMove(models.Model):
             self.env["product.product"].with_context(skip_standard_price_in_currency=False).browse(
                 product_ids
             ).with_company(company_id)._update_standard_price()
+
+    def _create_account_move(self):
+        account_moves = super()._create_account_move()
+        self._sync_entry_amount_currency()
+        return account_moves
+
+    def _sync_entry_amount_currency(self):
+        """The entry of a move to or from a location with its own valuation account
+        (``_get_account_move_line_vals``) carries the move's value in currency on its stock
+        valuation line, with the sign of its balance, as the landed cost entry does. The
+        other line stays as the core builds it.
+
+        Done after the fact: the core books that entry once the move is valued, and later
+        moves it on the balance only (``_update_accounting_entries``, inside ``_set_value``,
+        before the value in currency is recomputed).
+        """
+        for move in self.filtered("account_move_id"):
+            currency = move.with_company(move.company_id).valuation_currency_id
+            if not (currency and move.value):
+                continue
+            ratio = move.value_in_currency / move.value
+            stock_account = move.product_id._get_product_accounts()["stock_valuation"]
+            lines = move.account_move_id.line_ids.filtered(
+                lambda line, move=move: line.stock_move_id == move and line.account_id == stock_account
+            )
+            for line in lines:
+                amount_currency = currency.round(line.balance * ratio) if ratio > 0 else 0.0
+                if line.currency_id != currency or line.amount_currency != amount_currency:
+                    # The balance goes along: alone, the amount in currency recomputes it
+                    # at the rate of the date.
+                    line.with_context(check_move_validity=False).write(
+                        {"currency_id": currency.id, "amount_currency": amount_currency, "balance": line.balance}
+                    )
 
     def _convert_to_valuation_currency(self, amount, date):
         # The valuation currency is company-dependent: resolved off the move's own company,
