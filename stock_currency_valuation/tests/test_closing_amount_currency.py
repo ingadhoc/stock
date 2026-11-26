@@ -93,16 +93,7 @@ class TestClosingAmountCurrency(TestStockCurrencyValuationCommon):
             "The closing has to split over several products for the proration to be exercised.",
         )
 
-    def test_account_shared_with_products_in_no_currency_stays_in_company_currency(self):
-        """A valuation account holding products valued in a second currency AND products
-        valued in none cannot be stated in one currency, so the closing leaves it in
-        company currency instead of sharing the secondary amount among all of them.
-
-        Without this the amount goes to products it does not belong to: measured on a
-        database with demo data, of 100 belonging to a single product that product kept
-        14,49 and the rest went to a dozen furniture products valued in no second currency.
-        """
-        self._purchase_receipt(4, 25000.0, self.INVERSE_D1, self.DAY_1)
+    def _plain_product_on_the_same_account(self, standard_price=3333.0, qty=3.0):
         plain_category = self.env["product.category"].create(
             {"name": "Plain, no valuation currency", "property_cost_method": "average"}
         )
@@ -117,23 +108,95 @@ class TestClosingAmountCurrency(TestStockCurrencyValuationCommon):
                 "uom_id": self.uom_unit.id,
             }
         )
-        plain.with_company(self.company).standard_price = 3333.0
+        plain.with_company(self.company).standard_price = standard_price
         quant = (
             self.env["stock.quant"]
             .with_context(inventory_mode=True)
-            .create({"product_id": plain.id, "location_id": self.stock_location.id, "inventory_quantity": 3.0})
+            .create({"product_id": plain.id, "location_id": self.stock_location.id, "inventory_quantity": qty})
         )
         quant.action_apply_inventory()
         self.assertFalse(plain.with_company(self.company).valuation_currency_id)
+        return plain
+
+    def test_account_shared_with_products_in_no_currency(self):
+        """A valuation account holding products valued in a second currency AND products
+        valued in none: the line of each product valued in the currency carries its own
+        amount in it, and the others stay in company currency (PO decision, task 76658).
+
+        Sharing the account's amount out by the company-currency balances instead gave it
+        to products it does not belong to: measured on a database with demo data, of 100
+        belonging to a single product that product kept 14,49.
+        """
+        self._purchase_receipt(4, 25000.0, self.INVERSE_D1, self.DAY_1)
+        plain = self._plain_product_on_the_same_account()
 
         entry = self._close()
 
-        self.assertTrue(entry, "The closing has to produce an entry.")
-        self.assertFalse(
-            entry.line_ids.filtered(lambda line: line.currency_id == self.secondary_currency),
-            "A mixed valuation account has to stay in company currency.",
+        product_line = entry.line_ids.filtered(lambda line: line.product_id == self.product)
+        self.assertEqual(product_line.currency_id, self.secondary_currency)
+        self._assert_almost(product_line.amount_currency, 100.0)
+        plain_line = entry.line_ids.filtered(lambda line: line.product_id == plain)
+        self.assertEqual(plain_line.currency_id, self.company_currency)
+        self._assert_almost(plain_line.amount_currency, plain_line.balance)
+        # Balanced in company currency and in the secondary one. Not per company currency
+        # line: the counterpart is in the secondary currency and also holds the plain
+        # product's amount.
+        self._assert_almost(sum(entry.line_ids.mapped("balance")), 0.0)
+        in_secondary = entry.line_ids.filtered(lambda line: line.currency_id == self.secondary_currency)
+        self._assert_almost(sum(in_secondary.mapped("amount_currency")), 0.0)
+
+    def test_account_shared_with_a_product_going_the_other_way(self):
+        """On a shared account, the product valued in no currency moves the account the
+        other way: the closing does not fail on the sign of the counterpart, which stays in
+        company currency, and the product line keeps its own amount in currency."""
+        self._purchase_receipt(4, 25000.0, self.INVERSE_D1, self.DAY_1)
+        plain = self._plain_product_on_the_same_account()
+        # First closing, posted: both products are booked.
+        self._close().action_post()
+        # The plain product leaves the stock, for more than the other one comes in.
+        quant = self.env["stock.quant"].search(
+            [("product_id", "=", plain.id), ("location_id", "=", self.stock_location.id)]
         )
+        quant.with_context(inventory_mode=True).inventory_quantity = 0.0
+        quant.action_apply_inventory()
+        self._purchase_receipt(1, 2000.0, self.INVERSE_D1, self.DAY_2)
+
+        entry = self._close()
+
+        product_line = entry.line_ids.filtered(lambda line: line.product_id == self.product)
+        self.assertEqual(product_line.currency_id, self.secondary_currency)
+        self._assert_almost(product_line.amount_currency, 2.0)
+        counterpart = entry.line_ids.filtered(lambda line: line.account_id != self.valuation_account)
+        self.assertGreater(counterpart.balance, 0.0, "The account goes down, so its counterpart goes up.")
+        self.assertEqual(counterpart.currency_id, self.company_currency)
+        self._assert_almost(sum(entry.line_ids.mapped("balance")), 0.0)
+
+    def test_each_product_takes_its_own_secondary_value(self):
+        """Two products on the same account, received at different rates: each product
+        line carries its own value in the secondary currency, not a share of the account's
+        amount prorated by the company-currency balances (100 and 100 here, where the
+        proration gave 86,96 and 113,04) (ingadhoc/stock#1087)."""
+        self._purchase_receipt(4, 25000.0, self.INVERSE_D1, self.DAY_1)
+        first_product = self.product
+        second_product = self.env["product.product"].create(
+            {
+                "name": "Producto Q",
+                "is_storable": True,
+                "categ_id": self.category.id,
+                "uom_id": self.uom_unit.id,
+            }
+        )
+        self.product = second_product
+        self._purchase_receipt(10, 13000.0, 1300.0, self.DAY_1)
+        self.product = first_product
+
+        entry = self._close()
+
         self._assert_balanced_per_currency(entry)
+        for product in first_product | second_product:
+            line = entry.line_ids.filtered(lambda line, product=product: line.product_id == product)
+            self.assertEqual(len(line), 1)
+            self._assert_almost(line.amount_currency, 100.0, msg=f"Secondary amount of {product.name}")
 
     def test_secondary_shares_add_up_to_the_cent(self):
         """Three equal shares of 100 round to 33,33 each and a cent goes missing. The
