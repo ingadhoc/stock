@@ -19,7 +19,7 @@
 ##############################################################################
 {
     "name": "Stock Landed Costs Account UX",
-    "version": "19.0.1.0.0",
+    "version": "20.0.1.0.0",
     "category": "Warehouse Management",
     "sequence": 14,
     "summary": "Show landed cost journal entries among the journal entries of each stock move",
