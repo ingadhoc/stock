@@ -138,6 +138,40 @@ class TestMigrationBackorder(TransactionCase):
         self.assertEqual(request.state, "done")
         self.assertEqual(request.qty_done, 5)
 
+    def test_backorder_chain_retried(self):
+        """A backorder found before its source move is linked is linked in a later pass."""
+        other = self.env["product.product"].create({"name": "Other", "type": "consu", "is_storable": True})
+        self.env["stock.quant"]._update_available_quantity(other, self.source_loc, 100)
+        request = self._request(self.product, 5)
+        picking = request.picking_ids
+        backorder = self._receive_part(picking, 2)
+        self._break_like_before(request, picking, backorder)
+        backorder_2 = self._receive_part(backorder, 1)
+        # A move of another request merged into the backorder makes the next backorder
+        # be found in the first pass, before the move it comes from is linked
+        other_request = self._request(other, 3)
+        other_request.move_ids.picking_id = backorder_2
+        backorder_2.move_ids.filtered(lambda m: m.product_id == self.product).write({"quantity": 1, "picked": True})
+        backorder_2.move_ids.filtered(lambda m: m.product_id == other).write({"quantity": 3, "picked": True})
+        Form.from_action(self.env, backorder_2.button_validate()).save().process()
+        backorder_3 = backorder_2.backorder_ids
+        self.assertTrue(backorder_2.move_ids.filtered(lambda m: m.product_id == other).allocation_ids)
+        self.env.flush_all()
+
+        self.migration.migrate(self.env.cr, "19.0.1.1.1")
+
+        moves = (picking | backorder | backorder_2 | backorder_3).move_ids.filtered(
+            lambda m: m.product_id == self.product
+        )
+        self.assertEqual(
+            [
+                (a.requested_product_uom_qty, a.allocated_product_qty)
+                for a in moves.allocation_ids.sorted("stock_move_id")
+            ],
+            [(2, 2), (1, 1), (1, 1), (1, 0)],
+        )
+        self.assertEqual((request.qty_done, request.qty_in_progress, request.qty_cancelled), (4, 1, 0))
+
     def test_same_product_twice_left_alone(self):
         request = self._request(self.product, 5)
         request.copy({"order_id": request.order_id.id})

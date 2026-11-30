@@ -63,7 +63,8 @@ def link_backorder_moves(env):
     for the rest of a partial receipt was not part of its request. It takes what was still open on
     the allocation of its source move, which keeps only what it received. A move already received
     takes all that was open and keeps as allocated what it moved, so its own backorder takes the
-    rest in the next pass: a chain of backorders is linked one link per pass. A move is left alone
+    rest in the next pass: a chain of backorders is linked one link per pass, and the moves not
+    linked are tried again until a pass links nothing. A move is left alone
     when its source move belongs to more than one request, or when the order asks for the same
     product twice: there it is not clear which line it belongs to.
     """
@@ -75,14 +76,11 @@ def link_backorder_moves(env):
         ("picking_id.backorder_id.move_ids.allocation_ids", "!=", False),
     ]
     requests = env["stock.request"]
-    seen = env["stock.move"]
-    left = env["stock.move"]
-    while True:
-        moves = env["stock.move"].search(domain + [("id", "not in", seen.ids)], order="id")
-        if not moves:
-            break
-        seen |= moves
-        for move in moves:
+    linked = True
+    while linked:
+        linked = False
+        left = env["stock.move"]
+        for move in env["stock.move"].search(domain, order="id"):
             sources = move.picking_id.backorder_id.move_ids.filtered(
                 lambda m, mv=move: m.product_id == mv.product_id
                 and m.allocation_ids
@@ -124,6 +122,7 @@ def link_backorder_moves(env):
                 source_allocs.requested_product_qty - qty, source_allocs.product_uom_id, round=False
             )
             requests |= request
+            linked = True
         env.flush_all()
     _logger.info(
         "Linked the backorder moves of %s stock requests; %s moves were left without allocation",
@@ -139,7 +138,9 @@ def settle_states(env, requests):
     Without stock_request_mrp a request of a kit counts the units of its components, so its state
     is left to the install of that module, which settles the requests of kits.
     """
-    if not env["ir.module.module"].search_count([("name", "=", "stock_request_mrp"), ("state", "=", "installed")]):
+    if "bom_ids" in env["product.template"]._fields and not env["ir.module.module"].search_count(
+        [("name", "=", "stock_request_mrp"), ("state", "=", "installed")]
+    ):
         requests = requests.filtered(
             lambda r: not r.product_id.product_tmpl_id.bom_ids.filtered(lambda b: b.type == "phantom")
         )
