@@ -116,7 +116,7 @@ class StockMoveLine(models.Model):
             raise ValidationError(
                 _("You can't transfer more quantity than the quantity on stock!")
                 + "\n"
-                + ", ".join(invalid_lines.product_id.mapped("display_name"))
+                + "\n".join(f"{ml.product_id.display_name} ({ml.location_id.display_name})" for ml in invalid_lines)
             )
 
     def _check_quantity_available(self):
