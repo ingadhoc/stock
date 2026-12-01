@@ -80,22 +80,28 @@ class StockMove(models.Model):
         return adjustment.value_in_currency if adjustment else None
 
     def _is_valued_from_foreign_quotation(self):
-        """Whether the core values this move from a purchase order in a foreign currency,
+        """Whether the core values this move from a purchase order in the valuation currency,
         with no vendor bill yet.
 
         Then the company currency value is the order amount converted at the rate of the
         move date (see purchase_stock ``_get_value_from_quotation``), not at the rate of the
         receipt. Applying the receipt rate to it would mix two rates: the value in currency
-        has to undo the same conversion instead, which gives back the order amount when the
-        order is in the valuation currency. Once the bill is posted, the value comes from it
-        and the receipt rate applies again.
+        has to undo the same conversion instead, which gives back the order amount. Once the
+        bill is posted, the value comes from it and the receipt rate applies again.
+
+        An order in a third currency keeps the rate typed on the receipt: undoing the
+        conversion would not give back the order amount there, only drop that rate.
         """
         self.ensure_one()
         # purchase_stock is not a dependency of this module.
         if "purchase_line_id" not in self._fields:
             return False
         order = self.purchase_line_id.order_id
-        if not order or order.currency_id == self.company_id.currency_id:
+        if (
+            not order
+            or order.currency_id == self.company_id.currency_id
+            or order.currency_id != self.with_company(self.company_id).valuation_currency_id
+        ):
             return False
         return not self._get_value_from_account_move(self._get_valued_qty())["quantity"]
 
