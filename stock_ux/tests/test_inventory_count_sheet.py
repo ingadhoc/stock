@@ -23,7 +23,10 @@ class TestInventoryCountSheet(TransactionCase):
         self.env["ir.config_parameter"].sudo().set_param(
             "stock.show_expected_quantity_count", "True" if show_expected else "False"
         )
-        content, _ = self.env["ir.actions.report"]._render_qweb_html("stock.action_report_inventory", self.quant.ids)
+        # Render in en_US: both the headers and the decimal separator follow the
+        # language of the base, and the assertions below are about neither.
+        report = self.env["ir.actions.report"].with_context(lang="en_US")
+        content, _ = report._render_qweb_html("stock.action_report_inventory", self.quant.ids)
         return html.fromstring(content)
 
     def _cell(self, doc, css_class):
