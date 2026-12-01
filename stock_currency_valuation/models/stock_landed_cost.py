@@ -47,13 +47,44 @@ class StockLandedCost(models.Model):
         rate of this landed cost instead would value the receipt again at another rate.
         """
         lines = super().get_valuation_lines()
+        # Same split as ``_compute_amounts_in_currency``, so the original and the new value of
+        # a line are always in the same currency.
+        if not self.valuation_currency_id or self.valuation_currency_id == self.currency_id:
+            for vals in lines:
+                vals["former_cost_in_currency"] = vals["former_cost"]
+            return lines
+        rate = self._get_currency_rate()
+        rounding = self.valuation_currency_id.rounding
         moves = self.env["stock.move"].browse([vals["move_id"] for vals in lines])
         for vals, move in zip(lines, moves, strict=True):
-            if move.with_company(self.company_id).valuation_currency_id:
+            if move.with_company(self.company_id).valuation_currency_id == self.valuation_currency_id:
                 vals["former_cost_in_currency"] = move.value_in_currency
             else:
-                vals["former_cost_in_currency"] = vals["former_cost"]
+                # A product with no secondary currency in a receipt valued in one: the move
+                # holds no value in that currency, so convert as the additional cost.
+                vals["former_cost_in_currency"] = float_round(vals["former_cost"] * rate, precision_rounding=rounding)
         return lines
+
+    def _get_currency_rate(self):
+        """Return the effective rate to convert from company currency to valuation currency.
+
+        If a manual rate is set on the landed cost, use it. Otherwise use the rate of the
+        date of the landed cost.
+        """
+        self.ensure_one()
+        if self.currency_rate:
+            return self.currency_rate
+        if not self.valuation_currency_id or self.valuation_currency_id == self.currency_id:
+            return 1.0
+        # Sin cotización manual: usar la tasa de la fecha del landed cost (fecha de
+        # confirmación), no la de "hoy". De lo contrario, al recomputar más tarde se
+        # tomaría la última tasa vigente en lugar de la del momento del ajuste.
+        return self.currency_id._get_conversion_rate(
+            from_currency=self.currency_id,
+            to_currency=self.valuation_currency_id,
+            company=self.company_id,
+            date=self.date or fields.Date.context_today(self),
+        )
 
 
 class StockValuationAdjustmentLines(models.Model):
@@ -85,27 +116,8 @@ class StockValuationAdjustmentLines(models.Model):
     )
 
     def _get_currency_rate(self):
-        """Return the effective rate to convert from company currency to valuation currency.
-
-        If a manual rate is set on the landed cost, use it.
-        Otherwise convert using today's rate.
-        """
         self.ensure_one()
-        if self.cost_id.currency_rate:
-            return self.cost_id.currency_rate
-        if not self.valuation_currency_id or self.valuation_currency_id == self.currency_id:
-            return 1.0
-        # Sin cotización manual: usar la tasa de la fecha del landed cost (fecha de
-        # confirmación), no la de "hoy". De lo contrario, al recomputar más tarde se
-        # tomaría la última tasa vigente en lugar de la del momento del ajuste.
-        date = self.cost_id.date or fields.Date.context_today(self)
-        rate = self.currency_id._get_conversion_rate(
-            from_currency=self.currency_id,
-            to_currency=self.valuation_currency_id,
-            company=self.cost_id.company_id,
-            date=date,
-        )
-        return rate
+        return self.cost_id._get_currency_rate()
 
     @api.depends(
         "former_cost_in_currency",
