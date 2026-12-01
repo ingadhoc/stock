@@ -140,6 +140,16 @@ msgid "Attachment Count"
 msgstr "Nº de archivos adjuntos"
 
 #. module: stock_ux
+#: model_terms:ir.ui.view,arch_db:stock_ux.view_stock_quant_tree_inventory_editable_inherit
+msgid "Available"
+msgstr "Disponible"
+
+#. module: stock_ux
+#: model_terms:ir.ui.view,arch_db:stock_ux.report_inventory
+msgid "Available Quantity"
+msgstr "Cantidad disponible"
+
+#. module: stock_ux
 #: model_terms:ir.ui.view,arch_db:stock_ux.view_picking_internal_search
 msgid "Backorders"
 msgstr "Pedidos Pendientes"
@@ -251,6 +261,11 @@ msgstr "Ajustes de configuración"
 #: model_terms:ir.ui.view,arch_db:stock_ux.view_stock_operation_wizard_form
 msgid "Confirm"
 msgstr "Confirmar"
+
+#. module: stock_ux
+#: model_terms:ir.ui.view,arch_db:stock_ux.report_inventory
+msgid "Counted Quantity"
+msgstr "Cantidades contadas"
 
 #. module: stock_ux
 #: model:ir.model.fields,field_description:stock_ux.field_stock_operation_wizard__create_uid
@@ -788,6 +803,11 @@ msgid "Observations"
 msgstr "Observaciones"
 
 #. module: stock_ux
+#: model_terms:ir.ui.view,arch_db:stock_ux.report_inventory
+msgid "On Hand Quantity"
+msgstr "Cantidad a la mano"
+
+#. module: stock_ux
 #: model_terms:ir.ui.view,arch_db:stock_ux.view_picking_internal_search
 msgid "Operation Type"
 msgstr "Tipo de operación"
@@ -980,10 +1000,11 @@ msgstr ""
 
 #. module: stock_ux
 #: model:ir.model.fields,field_description:stock_ux.field_stock_product_zpl_lines__quantity
+#: model_terms:ir.ui.view,arch_db:stock_ux.report_inventory
 #: model_terms:ir.ui.view,arch_db:stock_ux.view_picking_label_custom_qty
 #: model_terms:ir.ui.view,arch_db:stock_ux.view_template_label_variant_qty
 msgid "Quantity"
-msgstr ""
+msgstr "Cantidad"
 
 #. module: stock_ux
 #: model:ir.model.fields,help:stock_ux.field_stock_move_line__product_uom_qty_location
