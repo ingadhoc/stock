@@ -105,6 +105,16 @@ class StockMove(models.Model):
             return False
         return not self._get_value_from_account_move(self._get_valued_qty())["quantity"]
 
+    def _get_production_value_in_currency(self):
+        """Value in currency of a move produced by a manufacturing order, or ``None``.
+
+        Twin of the core's ``_get_value_from_production``, which values the finished product
+        from what the order consumed. The base module knows nothing about manufacturing:
+        ``stock_currency_valuation_mrp`` answers it.
+        """
+        self.ensure_one()
+        return None
+
     def _set_value(self, correction_quantity=None):
         # AVCO en moneda secundaria ANTES de que super() dispare _update_standard_price.
         # Los OUT (con o sin picking) y los ajustes de entrada sin picking valúan
@@ -122,6 +132,7 @@ class StockMove(models.Model):
         # self.env.company puede no coincidir con move.company_id (batch multi-compañía,
         # jobs automatizados). Mezclarlos filtraría/recomputaría con la compañía equivocada.
         products_to_recompute_by_company = defaultdict(set)
+        fifo_qty_processed = defaultdict(float)
 
         # sudo: stock.valuation.adjustment.lines sólo es legible por
         # stock.group_stock_manager, pero este cómputo interno de valuación
@@ -149,6 +160,12 @@ class StockMove(models.Model):
                     move.value_in_currency = manual_value_in_currency
                     continue
 
+                # A produced move is valued from what its order consumed, as the core does.
+                production_value_in_currency = None if move._is_out() else move._get_production_value_in_currency()
+                if production_value_in_currency is not None:
+                    move.value_in_currency = production_value_in_currency + lc_value_in_currency
+                    continue
+
                 # move.is_out es un campo stored que sólo se recomputa con state=='done',
                 # pero _set_value() de los OUT corre ANTES de que action_done marque ese
                 # estado (ver core: `moves_out = self.filtered(lambda m: m._is_out())`,
@@ -165,9 +182,32 @@ class StockMove(models.Model):
                     # para IN), así que sumarlo acá rompería la paridad y el invariante
                     # "OUT preserva el AVCO" (ver stock.landed.cost.picking_ids: un LC puede
                     # linkearse a un move OUT sin restricción de dirección).
+                    product = move.product_id.with_company(move.company_id)
+                    if move._is_out() and product.cost_method == "fifo":
+                        # FIFO consumes the same layers as the core, at their own value in
+                        # currency, and a quantity correction scales the value like the core does.
+                        previous_qty = correction_quantity and move._quantity_sml() - correction_quantity
+                        if previous_qty:
+                            move.value_in_currency += correction_quantity / previous_qty * move.value_in_currency
+                            continue
+                        valued_qty = move._get_valued_qty()
+                        move.value_in_currency = product.with_context(
+                            fifo_qty_already_processed=fifo_qty_processed[product.id]
+                        )._run_fifo_in_currency(valued_qty)
+                        fifo_qty_processed[product.id] += valued_qty
+                        continue
                     std_price_in_currency = std_price_in_currency_before.get(move.product_id.id, 0)
                     base_value_in_currency = move._get_valued_qty() * std_price_in_currency
                     move.value_in_currency = base_value_in_currency
+                elif move.origin_returned_move_id.is_out:
+                    # A customer return comes back at the value it went out with, as the
+                    # core does in company currency (_get_value_from_returns).
+                    origin_move = move.origin_returned_move_id
+                    origin_qty = origin_move._get_valued_qty()
+                    base_value_in_currency = (
+                        origin_move.value_in_currency * move._get_valued_qty() / origin_qty if origin_qty else 0
+                    )
+                    move.value_in_currency = base_value_in_currency + lc_value_in_currency
                 elif move.picking_id.currency_rate and not move._is_valued_from_foreign_quotation():
                     base_value_in_currency = base_value * move.picking_id.currency_rate
                     move.value_in_currency = base_value_in_currency + lc_value_in_currency
