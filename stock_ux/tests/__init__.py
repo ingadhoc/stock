@@ -17,5 +17,14 @@ from . import test_picking_labels
 from . import test_inventory_adjustment_menu
 from . import test_change_locations
 from . import test_orderpoint_qty_to_order_update
+<<<<<<< 713442b0887aaede8820d74f0905f04e1b84d1db
 from . import test_template_free_qty
 from . import test_inventory_location_moves
+||||||| f0ba6ca424a45731e16f98c0a52e66fd7d37778d
+from . import test_product_is_storable_default
+from . import test_delivery_slip_origin_description
+=======
+from . import test_product_is_storable_default
+from . import test_delivery_slip_origin_description
+from . import test_inventory_count_sheet
+>>>>>>> db723f053033903cd2badcbafe3c8abd0cab9d77
