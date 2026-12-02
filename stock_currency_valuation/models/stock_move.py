@@ -105,6 +105,16 @@ class StockMove(models.Model):
             return False
         return not self._get_value_from_account_move(self._get_valued_qty())["quantity"]
 
+    def _get_production_value_in_currency(self):
+        """Value in currency of a move produced by a manufacturing order, or ``None``.
+
+        Twin of the core's ``_get_value_from_production``, which values the finished product
+        from what the order consumed. The base module knows nothing about manufacturing:
+        ``stock_currency_valuation_mrp`` answers it.
+        """
+        self.ensure_one()
+        return None
+
     def _set_value(self, correction_quantity=None):
         # AVCO en moneda secundaria ANTES de que super() dispare _update_standard_price.
         # Los OUT (con o sin picking) y los ajustes de entrada sin picking valúan
@@ -148,6 +158,12 @@ class StockMove(models.Model):
                 manual_value_in_currency = move._get_manual_value_in_currency()
                 if manual_value_in_currency is not None:
                     move.value_in_currency = manual_value_in_currency
+                    continue
+
+                # A produced move is valued from what its order consumed, as the core does.
+                production_value_in_currency = None if move._is_out() else move._get_production_value_in_currency()
+                if production_value_in_currency is not None:
+                    move.value_in_currency = production_value_in_currency + lc_value_in_currency
                     continue
 
                 # move.is_out es un campo stored que sólo se recomputa con state=='done',
