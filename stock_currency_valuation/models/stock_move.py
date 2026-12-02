@@ -105,6 +105,37 @@ class StockMove(models.Model):
             return False
         return not self._get_value_from_account_move(self._get_valued_qty())["quantity"]
 
+    def _convert_to_valuation_currency(self, amount):
+        """Convert an amount in company currency of this incoming move to the valuation
+        currency, at the rate its receipt is valued at.
+
+        That is the manual rate typed on the receipt, unless the core values the move from a
+        purchase order in the valuation currency (see ``_is_valued_from_foreign_quotation``).
+        Otherwise, the rate of the move date.
+        """
+        self.ensure_one()
+        if self.picking_id.currency_rate and not self._is_valued_from_foreign_quotation():
+            return amount * self.picking_id.currency_rate
+        # ``valuation_currency_id`` comes from the product category and is company-dependent:
+        # resolved off the move's own company, not the ambient one, which can be another
+        # company entirely under account_multicompany_ux.
+        return self.company_id.currency_id._convert(
+            from_amount=amount,
+            to_currency=self.with_company(self.company_id).valuation_currency_id,
+            company=self.company_id,
+            date=self.date,
+        )
+
+    def _get_production_value_in_currency(self):
+        """Value in currency of a move produced by a manufacturing order, or ``None``.
+
+        Twin of the core's ``_get_value_from_production``, which values the finished product
+        from what the order consumed. The base module knows nothing about manufacturing:
+        ``stock_currency_valuation_mrp`` answers it.
+        """
+        self.ensure_one()
+        return None
+
     def _set_value(self, correction_quantity=None):
         # AVCO en moneda secundaria ANTES de que super() dispare _update_standard_price.
         # Los OUT (con o sin picking) y los ajustes de entrada sin picking valúan
@@ -150,6 +181,12 @@ class StockMove(models.Model):
                     move.value_in_currency = manual_value_in_currency
                     continue
 
+                # A produced move is valued from what its order consumed, as the core does.
+                production_value_in_currency = None if move._is_out() else move._get_production_value_in_currency()
+                if production_value_in_currency is not None:
+                    move.value_in_currency = production_value_in_currency + lc_value_in_currency
+                    continue
+
                 # move.is_out es un campo stored que sólo se recomputa con state=='done',
                 # pero _set_value() de los OUT corre ANTES de que action_done marque ese
                 # estado (ver core: `moves_out = self.filtered(lambda m: m._is_out())`,
@@ -192,22 +229,8 @@ class StockMove(models.Model):
                         origin_move.value_in_currency * move._get_valued_qty() / origin_qty if origin_qty else 0
                     )
                     move.value_in_currency = base_value_in_currency + lc_value_in_currency
-                elif move.picking_id.currency_rate and not move._is_valued_from_foreign_quotation():
-                    base_value_in_currency = base_value * move.picking_id.currency_rate
-                    move.value_in_currency = base_value_in_currency + lc_value_in_currency
                 else:
-                    # ``valuation_currency_id`` comes from the product category and is
-                    # company-dependent: resolved off the move's own company, not the
-                    # ambient one, which can be another company entirely under
-                    # account_multicompany_ux.
-                    move_in_company = move.with_company(move.company_id)
-                    base_value_in_currency = move_in_company.company_id.currency_id._convert(
-                        from_amount=base_value,
-                        to_currency=move_in_company.valuation_currency_id,
-                        company=move.company_id,
-                        date=move.date,
-                    )
-                    move.value_in_currency = base_value_in_currency + lc_value_in_currency
+                    move.value_in_currency = move._convert_to_valuation_currency(base_value) + lc_value_in_currency
 
         # Recompute the standard price, con la compañía de cada move (no la ambiente)
         for company_id, product_ids in products_to_recompute_by_company.items():

@@ -1,0 +1,44 @@
+# Translation of Odoo Server.
+# This file contains the translation of the following modules:
+# 	* stock_currency_valuation_mrp
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 19.0+e\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-02 13:57+0000\n"
+"PO-Revision-Date: 2026-12-02 13:57+0000\n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: \n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. module: stock_currency_valuation_mrp
+#: model:ir.model.fields,field_description:stock_currency_valuation_mrp.field_mrp_production__display_name
+#: model:ir.model.fields,field_description:stock_currency_valuation_mrp.field_stock_move__display_name
+msgid "Display Name"
+msgstr "Nombre mostrado"
+
+#. module: stock_currency_valuation_mrp
+#: model:ir.model.fields,field_description:stock_currency_valuation_mrp.field_mrp_production__id
+#: model:ir.model.fields,field_description:stock_currency_valuation_mrp.field_stock_move__id
+msgid "ID"
+msgstr "ID"
+
+#. module: stock_currency_valuation_mrp
+#: model:ir.model,name:stock_currency_valuation_mrp.model_mrp_production
+msgid "Manufacturing Order"
+msgstr "Orden de producción"
+
+#. module: stock_currency_valuation_mrp
+#: model:ir.model.fields,field_description:stock_currency_valuation_mrp.field_stock_move__price_unit_in_currency
+msgid "Price Unit In Currency"
+msgstr "Precio unitario en moneda"
+
+#. module: stock_currency_valuation_mrp
+#: model:ir.model,name:stock_currency_valuation_mrp.model_stock_move
+msgid "Stock Move"
+msgstr "Movimiento de existencias"
