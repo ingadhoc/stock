@@ -130,7 +130,7 @@ msgstr "Valuación AVCO en moneda"
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_avco_report__avco_value_in_currency
 msgid "AVCO Value in Currency"
-msgstr ""
+msgstr "Valor AVCO en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_account_accrued_orders_wizard
@@ -140,27 +140,27 @@ msgstr "Asistente de órdenes devengadas"
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_avco_report__added_value_in_currency
 msgid "Added Value in Currency"
-msgstr ""
+msgstr "Valor agregado en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_valuation_adjustment_lines__additional_landed_cost_in_currency
 msgid "Additional Landed Cost in Currency"
-msgstr ""
+msgstr "Costo en destino adicional en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_move_valuation_line__amount_currency
 msgid "Amount in Currency"
-msgstr ""
+msgstr "Importe en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_product_product__avg_cost_in_currency
 msgid "Average Cost (Currency)"
-msgstr ""
+msgstr "Costo promedio (moneda)"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields.selection,name:stock_currency_valuation.selection__product_template__replenishment_cost_type__average_in_currency
 msgid "Average Cost in Currency"
-msgstr ""
+msgstr "Costo promedio en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_res_company
@@ -177,7 +177,7 @@ msgstr "Costo"
 #: model_terms:ir.ui.view,arch_db:stock_currency_valuation.product_product_form_view
 #: model_terms:ir.ui.view,arch_db:stock_currency_valuation.product_template_form_view
 msgid "Cost in currency"
-msgstr ""
+msgstr "Costo en moneda"
 
 #. module: stock_currency_valuation
 #. odoo-python
@@ -196,6 +196,9 @@ msgid ""
 "product category. Used for inventory valuation and cost calculations in that "
 "currency."
 msgstr ""
+"Costo del producto expresado en la moneda secundaria definida en la "
+"categoría del producto. Se usa para la valuación del inventario y los "
+"cálculos de costo en esa moneda."
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_landed_cost__inverse_currency_rate
@@ -206,22 +209,22 @@ msgstr ""
 #. module: stock_currency_valuation
 #: model:product.template,name:stock_currency_valuation.product_template_furniture_currency_demo_2
 msgid "Currency Demo 2"
-msgstr ""
+msgstr "Demo en moneda 2"
 
 #. module: stock_currency_valuation
 #: model:product.template,name:stock_currency_valuation.product_template_furniture_currency_demo_3
 msgid "Currency Demo 3"
-msgstr ""
+msgstr "Demo en moneda 3"
 
 #. module: stock_currency_valuation
 #: model:product.template,name:stock_currency_valuation.product_template_furniture_currency_demo
 msgid "Currency Demo Product"
-msgstr ""
+msgstr "Producto demo en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_move__value_manual_in_currency
 msgid "Currency Manual Value"
-msgstr ""
+msgstr "Valor manual en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_landed_cost__currency_rate
@@ -232,12 +235,12 @@ msgstr "Tipo de cambio"
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_move__value_in_currency
 msgid "Currency Value"
-msgstr ""
+msgstr "Valor en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_product_value__delta_in_currency
 msgid "Delta in Currency"
-msgstr ""
+msgstr "Variación en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_account_accrued_orders_wizard__display_name
@@ -275,7 +278,7 @@ msgstr "Nombre en pantalla"
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_quant__id
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_valuation_adjustment_lines__id
 msgid "ID"
-msgstr ""
+msgstr "ID"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,help:stock_currency_valuation.field_stock_landed_cost__valuation_currency_id
@@ -283,7 +286,7 @@ msgstr ""
 #: model:ir.model.fields,help:stock_currency_valuation.field_stock_picking__inverse_currency_rate
 #: model:ir.model.fields,help:stock_currency_valuation.field_stock_valuation_adjustment_lines__valuation_currency_id
 msgid "If no rate is defined, the rate of the confirmation date is used."
-msgstr ""
+msgstr "Si no se define una cotización, se usa la de la fecha de confirmación."
 
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_account_move
@@ -295,17 +298,17 @@ msgstr "Asiento contable"
 #: model_terms:ir.ui.view,arch_db:stock_currency_valuation.product_value_form_view_inherit
 #: model_terms:ir.ui.view,arch_db:stock_currency_valuation.product_value_view_list_inherit
 msgid "New Value in Currency"
-msgstr ""
+msgstr "Nuevo valor en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_valuation_adjustment_lines__former_cost_in_currency
 msgid "Original Value in Currency"
-msgstr ""
+msgstr "Valor original en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_product_value__previous_value_in_currency
 msgid "Previous Value in Currency"
-msgstr ""
+msgstr "Valor anterior en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_product_template
@@ -348,17 +351,19 @@ msgstr "Tipo de costo de reposición"
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_quant__valuation_currency_id
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_valuation_adjustment_lines__valuation_currency_id
 msgid "Secondary Currency Valuation"
-msgstr ""
+msgstr "Moneda de valuación secundaria"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_quant__secondary_value
 msgid "Secondary Value"
-msgstr ""
+msgstr "Valor secundario"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,help:stock_currency_valuation.field_stock_move_valuation__valuation_currency_id
 msgid "Secondary valuation currency of the draft, when every line shares one."
 msgstr ""
+"Moneda de valuación secundaria del borrador, cuando todas las líneas "
+"comparten la misma."
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,help:stock_currency_valuation.field_product_product__replenishment_cost_type
@@ -373,7 +378,7 @@ msgstr ""
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_move__standard_price_in_currency
 msgid "Standard Price In Currency"
-msgstr ""
+msgstr "Costo estándar en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_stock_avco_report
@@ -403,32 +408,32 @@ msgstr "Valuación de inventario en moneda"
 #. module: stock_currency_valuation
 #: model:ir.model.fields,help:stock_currency_valuation.field_stock_move__value_in_currency
 msgid "The current value of the move. It's zero if the move is not valued."
-msgstr ""
+msgstr "Valor actual del movimiento. Es cero si el movimiento no está valuado."
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_product_product__total_value_in_currency
 msgid "Total Value (Currency)"
-msgstr ""
+msgstr "Valor total (moneda)"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_avco_report__total_value_in_currency
 msgid "Total Value in Currency"
-msgstr ""
+msgstr "Valor total en moneda"
 
 #. module: stock_currency_valuation
 #: model_terms:ir.ui.view,arch_db:stock_currency_valuation.view_stock_quant_tree_editable_inherit
 msgid "Total Value in currency"
-msgstr ""
+msgstr "Valor total en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_move_valuation__total_in_currency
 msgid "Total in Currency"
-msgstr ""
+msgstr "Total en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,help:stock_currency_valuation.field_stock_move_valuation__total_in_currency
 msgid "Total of the entry to post, in the secondary valuation currency."
-msgstr ""
+msgstr "Total del asiento a publicar, en la moneda de valuación secundaria."
 
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_stock_picking
@@ -438,7 +443,7 @@ msgstr "Traslado"
 #. module: stock_currency_valuation
 #: model_terms:ir.ui.view,arch_db:stock_currency_valuation.stock_avco_report_view_list_inherit_currency
 msgid "Unit Cost in Currency"
-msgstr ""
+msgstr "Costo unitario en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_stock_valuation_adjustment_lines
@@ -452,7 +457,7 @@ msgstr "Líneas de ajuste de valoración"
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_move_valuation_line__valuation_currency_id
 #: model_terms:ir.ui.view,arch_db:stock_currency_valuation.product_value_view_search_inherit
 msgid "Valuation Currency"
-msgstr ""
+msgstr "Moneda de valuación"
 
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_stock_move_valuation
@@ -470,12 +475,14 @@ msgid ""
 "Value adjustments of products whose category is valued in a secondary "
 "currency."
 msgstr ""
+"Ajustes de valor de productos cuya categoría se valúa en una moneda "
+"secundaria."
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_product_value__value_in_currency
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_avco_report__value_in_currency
 msgid "Value in Currency"
-msgstr ""
+msgstr "Valor en moneda"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,help:stock_currency_valuation.field_product_value__previous_value_in_currency
@@ -483,6 +490,8 @@ msgid ""
 "Value in the secondary currency in force right before this adjustment. "
 "Captured when it is recorded, because afterwards it can no longer be rebuilt."
 msgstr ""
+"Valor en la moneda secundaria vigente justo antes de este ajuste. Se guarda "
+"al registrarlo, porque después ya no se puede reconstruir."
 
 #. module: stock_currency_valuation
 #: model:ir.module.module,summary:base.module_stock_currency_valuation
@@ -506,20 +515,20 @@ msgstr ""
 #. module: stock_currency_valuation
 #: model_terms:ir.ui.view,arch_db:stock_currency_valuation.product_value_view_search_inherit
 msgid "With Secondary Currency"
-msgstr ""
+msgstr "Con moneda secundaria"
 
 #. module: stock_currency_valuation
 #: model_terms:ir.ui.view,arch_db:stock_currency_valuation.product_product_form_view
 #: model_terms:ir.ui.view,arch_db:stock_currency_valuation.product_template_form_view
 msgid "per"
-msgstr ""
+msgstr "por"
 
 #. module: stock_currency_valuation
 #: model_terms:ir.ui.view,arch_db:stock_currency_valuation.product_product_stock_tree_inherit
 msgid "total value (cur)"
-msgstr ""
+msgstr "valor total (mon.)"
 
 #. module: stock_currency_valuation
 #: model_terms:ir.ui.view,arch_db:stock_currency_valuation.product_product_stock_tree_inherit
 msgid "unit cost (cur)"
-msgstr ""
+msgstr "costo unitario (mon.)"
