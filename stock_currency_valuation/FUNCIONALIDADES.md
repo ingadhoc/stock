@@ -1,15 +1,22 @@
-code# Stock Currency Valuation - Referencia funcional
+# Stock Currency Valuation - Referencia funcional
 
 ## Alcance activo (cargado por manifest)
 
+- Depende de `stock_account`, `stock_account_ux`, `stock_landed_costs`, `purchase_stock` y
+  `product_replenishment_cost`.
 - Modelos activos:
   - `product.category`: moneda secundaria por categoría.
   - `product.product` y `product.template`: costo en moneda secundaria y cálculos de valuación.
-  - `stock.move`: valor del movimiento en moneda secundaria.
+  - `stock.move`: valor del movimiento en moneda secundaria y su importe en los asientos.
   - `stock.picking`: cotización manual para ingresos de compra.
-  - `product.value`: valor histórico en moneda secundaria.
+  - `product.value`: valor, valor previo y delta en moneda secundaria.
   - `stock.quant`: valor secundario por quant.
-  - `stock.landed.cost` y `stock.valuation.adjustment.lines`: costos de importación en moneda secundaria.
+  - `stock.landed.cost` y `stock.valuation.adjustment.lines`: costos en destino en moneda secundaria.
+  - `account.move`: diferencia de precio con importe en moneda.
+  - `res.company`: cierre de la valuación con importe en moneda.
+  - `account.accrued.orders.wizard`: provisiones del cierre con importe en moneda.
+  - `stock.move.valuation`: asistente de valorización con importe en moneda.
+  - `stock.avco.report` y `account.stock.valuation.report`: reportes.
 - Vistas activas:
   - categoría de producto
   - picking
@@ -18,6 +25,8 @@ code# Stock Currency Valuation - Referencia funcional
   - movimientos de stock
   - histórico de valores (`product.value`)
   - landed costs
+  - asistente de valorización
+  - reporte de costo promedio
 - Demo activa:
   - categoría hija de Furniture con valuación en moneda secundaria
   - producto demo en esa categoría
@@ -42,7 +51,12 @@ Archivos:
 - Cálculo de:
   - `avg_cost_in_currency`
   - `total_value_in_currency`
-- Soporte por método de costo: `standard`, `average`, `fifo`.
+- Soporte por método de costo: `standard`, `average`, `fifo`, sobre el motor de 20:
+  `_run_standard_in_currency`, `_run_avco_in_currency` y `_run_fifo_in_currency` siguen a
+  `_run_avco` / `_run_fifo` del core, con el modo `correction`.
+- El recálculo hacia atrás de 20 (`_correct_inventory_valuation`) recalcula también el valor
+  en moneda de los movimientos posteriores. En FIFO, la corrección en moneda es proporcional
+  al cambio en moneda de compañía.
 - Reutiliza contexto de valuación (fecha, company, warehouse).
 
 Archivos:
@@ -63,9 +77,12 @@ Archivo:
 - Extiende `product.value` con:
   - `valuation_currency_id`
   - `value_in_currency`
+  - `previous_value_in_currency` y `delta_in_currency`
 - En `create`, completa por defecto:
   - `value` desde `standard_price`
   - `value_in_currency` desde `standard_price_in_currency` (si aplica)
+- Un ajuste manual del valor en moneda de un movimiento tiene prioridad sobre el cálculo
+  (`stock.move._get_manual_value_in_currency`), como `_get_manual_value` en el core.
 
 Archivos:
 - `models/product_value.py`
@@ -77,9 +94,18 @@ Archivos:
   - `valuation_currency_id`
   - `value_in_currency`
   - `value_manual_in_currency` (compute + inverse)
-- En `_set_value` calcula `value_in_currency`:
-  - OUT (con o sin picking) y ajustes IN sin picking: siempre `qty × standard_price_in_currency` (AVCO vigente)
-  - IN con picking: usando `picking.currency_rate` si está definido, o conversión de moneda por fecha
+- En `_set_value` calcula `value_in_currency`, en este orden:
+  - ajuste manual (`product.value` del movimiento): manda sobre todo lo demás.
+  - salida FIFO: las mismas capas que consume el core, a su propio valor en moneda.
+  - otra salida: `-qty × standard_price_in_currency` (costo vigente), negativo como `value`.
+  - ajuste sin picking: `qty × standard_price_in_currency`.
+  - devolución de cliente: el valor en moneda con que salió, proporcional a la cantidad.
+  - compra en la moneda de valuación: el importe de la compra, de la factura o, sin
+    factura, de la orden.
+  - picking con cotización manual: `value × currency_rate`.
+  - el resto: el importe de la factura convertido a la fecha de la factura y, sin factura,
+    el valor convertido a la fecha del movimiento.
+- Los costos en destino validados se suman con su propio importe en moneda.
 - Muestra `value_in_currency` en vistas de movimientos y valuación.
 
 Archivos:
@@ -92,10 +118,14 @@ Archivos:
   - calcula `valuation_currency_id` desde las categorías de los moves
   - permite capturar `inverse_currency_rate`
   - persiste `currency_rate`
-- El rate se usa luego para valuar movimientos en moneda secundaria.
+- Compra en la moneda de valuación: la cotización manual no cambia el importe en moneda;
+  da los pesos mientras no hay factura (`_get_value_from_quotation`). Con la factura
+  publicada, mandan los pesos de la factura.
+- Compra en otra moneda: el rate se usa para valuar el movimiento en moneda secundaria.
 
 Archivos:
 - `models/stock_picking.py`
+- `models/stock_move.py`
 - `views/stock_picking.xml`
 
 ### 7) Valor secundario en quants
@@ -127,9 +157,12 @@ Archivo:
   - `valuation_currency_id`
   - `currency_rate` / `inverse_currency_rate` (cotización manual del costo)
 - Extiende `stock.valuation.adjustment.lines` con:
-  - `valuation_currency_id`
-  - `former_cost_in_currency`
-  - `additional_landed_cost_in_currency`
+  - `valuation_currency_id`: la del producto de la línea; un producto sin moneda no muestra
+    importes en moneda.
+  - `former_cost_in_currency`: el valor en moneda del movimiento, tomado al armar las líneas
+    (`get_valuation_lines`), como el core toma `former_cost`. No se recalcula después.
+  - `additional_landed_cost_in_currency`: el costo adicional a la cotización del landed cost
+    (la manual o la de su fecha).
   - `final_cost_in_currency`
 - El valor en moneda secundaria del landed cost se descuenta del valor base del
   movimiento en `stock.move._set_value` para no contarlo dos veces.
@@ -137,6 +170,55 @@ Archivo:
 Archivos:
 - `models/stock_landed_cost.py`
 - `views/stock_landed_cost_views.xml`
+
+### 10) Asientos con importe en moneda
+
+En cada asiento, la línea de la cuenta de valuación de stock lleva el importe en la moneda
+de valuación. La contrapartida queda como la arma el core, en su moneda. Se escribe el
+balance junto con el importe en moneda: solo, el importe en moneda recalcula el balance a
+la cotización del día.
+
+- Movimiento hacia o desde una ubicación con cuenta de valuación propia: el valor en moneda
+  del movimiento, con el signo del balance (`stock.move._sync_entry_amount_currency`). Se
+  sincroniza después de valuar, de crear el asiento y de cada recálculo hacia atrás, porque
+  el core mueve ese asiento solo en balance.
+- Costo en destino: el costo adicional en moneda de la línea de ajuste
+  (`_create_account_move_line`).
+- Diferencia de precio de un producto con costo estándar, con la factura en la moneda de
+  valuación: la línea que saca la diferencia de la cuenta de stock la saca también en moneda,
+  así la cuenta queda con el estándar en moneda (`account.move._get_price_difference_lines_vals`).
+  Con costo promedio y FIFO no hay diferencia de precio en 20: el movimiento se valúa desde la
+  factura. Una factura en otra moneda no lleva importe en la moneda de valuación en su línea:
+  no hay nada que sacar.
+- Asistente de valorización: cada línea lleva su importe en moneda y el borrador muestra el
+  total si todas comparten la moneda.
+
+Archivos:
+- `models/stock_move.py`
+- `models/stock_landed_cost.py`
+- `models/account_move.py`
+- `wizard/stock_move_valuation.py`
+
+### 11) Cierre de la valuación y provisiones
+
+- El cierre arma la variación en moneda como valor de inventario en moneda menos lo
+  contabilizado con `amount_currency` en esa moneda, por cuenta (`_annotate_valuation_vals`).
+- Con el cierre completo, `stock_account_ux` parte la línea de valuación por producto, y cada
+  producto valuado en la moneda lleva su propia diferencia en moneda
+  (`_get_pending_valuation_deltas_in_currency`). Los productos sin moneda de la misma cuenta
+  quedan en moneda de compañía. Un cierre filtrado por tipo de movimiento prorratea.
+- Provisiones del cierre (nuevo en 20, una por orden a medio camino entre el stock y la
+  factura, revertida al día siguiente): la línea de stock lleva el importe en moneda y la
+  reversión lo devuelve (`account.accrued.orders.wizard._get_accrual_pending_cogs_vals`).
+  - compra en la moneda de valuación: el importe del core, sin tocar.
+  - compra en otra moneda: los pesos convertidos a la fecha de la provisión.
+  - venta (entregada sin facturar, o al revés): cantidad × `standard_price_in_currency`,
+    como se valúa una entrega.
+  - producto sin moneda: como lo arma el core.
+
+Archivos:
+- `models/res_company.py`
+- `wizard/accrued_orders.py`
 
 ## Limitaciones y caveats
 
@@ -153,32 +235,32 @@ muestra así en vez de estimarlo.
 
 ### El reporte de valuación todavía no muestra la moneda secundaria
 
-Los datos ya se guardan —los asientos del cierre y del wizard llevan `amount_currency`,
-y `product.value` guarda el valor previo y el delta en moneda—, pero el reporte de
-valuación de inventario sigue mostrando sólo la moneda de compañía. Las tres secciones en
-moneda secundaria y el filtro por moneda de valuación quedan para una segunda etapa.
+Los datos ya se guardan —los asientos llevan `amount_currency`, y `product.value` guarda el
+valor previo y el delta en moneda—, pero el reporte de valuación de inventario
+(`account.stock.valuation.report`) sigue mostrando sólo la moneda de compañía. El módulo
+solo extiende su criterio de revalorización: un ajuste que movió solo el valor en moneda
+también cuenta.
 
-### La cuenta de valuación tiene que ser de una sola moneda
+### Una cuenta de valuación con dos monedas secundarias queda en moneda de compañía
 
 Un apunte contable lleva **una** moneda. Si una misma cuenta de valuación junta productos
 valuados en monedas secundarias distintas, no hay forma de expresar las dos en la línea
-del cierre, así que esa línea queda en moneda de compañía en lugar de elegir una. Mismo
-criterio en el borrador del wizard: el total en moneda aparece sólo si todas las líneas
-coinciden.
+del cierre, así que el cierre de esa cuenta queda en moneda de compañía en lugar de elegir
+una (`_get_valuation_currency_by_account`). Mismo criterio en el borrador del asistente: el
+total en moneda aparece sólo si todas las líneas coinciden.
 
-Los productos **sin** moneda secundaria descalifican la cuenta igual, y ese es el caso
-frecuente: una categoría valuada en dólares y todo el resto del catálogo, sin moneda, en
-la cuenta de valuación por defecto. La línea del cierre se parte en una línea por producto
-y el importe en moneda se reparte entre **todas**, así que los productos que no se valúan
-en esa moneda se llevan una parte que no les corresponde y el que sí queda con una
-fracción de su propio valor (medido sobre una base con demo: de 100 en moneda secundaria
-de un solo producto, ese producto se quedaba con 14,49 y el resto se repartía entre una
-docena de productos de mobiliario).
+Los productos **sin** moneda secundaria no descalifican la cuenta: el cierre se parte por
+producto y cada uno lleva lo suyo. Igual se recomienda que una categoría valuada en moneda
+tenga su propia cuenta de valuación: así el saldo en moneda de la cuenta se lee directo
+contra el inventario en moneda.
 
-**Implicancia práctica:** una categoría valuada en moneda secundaria necesita su **propia
-cuenta de valuación**. Mientras comparta la cuenta con categorías sin moneda, el cierre y
-el wizard trabajan esa cuenta en moneda de compañía — no se pierde información contable,
-pero la columna en moneda secundaria queda vacía para esa cuenta.
+### Una contrapartida que va en sentido contrario queda en moneda de compañía
+
+El core exige que balance e importe en moneda vayan del mismo lado
+(`_check_amount_currency_balance_sign`). Si pesos y dólares se mueven en sentido contrario
+—por las cotizaciones, o por productos sin moneda en la misma cuenta—, esa línea queda en
+moneda de compañía en vez de hacer fallar el asiento. Vale para el cierre y para la
+diferencia de precio.
 
 ### Las reclasificaciones de ubicación no se netean del lado en moneda
 
