@@ -20,3 +20,4 @@ from . import test_correction_in_currency
 from . import test_purchase_value_in_currency
 from . import test_entry_amount_currency
 from . import test_price_difference_in_currency
+from . import test_accrual_amount_currency
