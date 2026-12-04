@@ -1,9 +1,8 @@
-from bisect import bisect
 from collections import defaultdict
+from datetime import datetime, timedelta
 
-from odoo import _, api, fields, models
+from odoo import api, fields, models
 from odoo.fields import Domain
-from odoo.tools import SQL
 
 
 class productProduct(models.Model):
@@ -32,22 +31,15 @@ class productProduct(models.Model):
     )
 
     def write(self, vals):
-        old_price = False
         old_price_in_currency = False
-        require_standard_price_compute = "standard_price_in_currency" in vals and not self.env.context.get(
-            "disable_auto_revaluation"
-        )
-        if require_standard_price_compute:
-            # old_price se captura igual que old_price_in_currency (antes de escribir):
-            # _change_standard_price compara ambos para decidir si el precio realmente
-            # cambió. Pasarle {} en vez de esto comparaba siempre contra None, así que la
-            # guarda de "no cambió" nunca se cumplía y cada write creaba un product.value
-            # espurio (ver TESTING.md, caso 2.5).
-            old_price = {product: product.standard_price for product in self}
+        if "standard_price_in_currency" in vals and not self.env.context.get("disable_auto_revaluation"):
             old_price_in_currency = {product: product.standard_price_in_currency for product in self}
         res = super(productProduct, self.with_context(old_price_in_currency=old_price_in_currency)).write(vals)
-        if old_price_in_currency:
-            self.with_context(old_price_in_currency=old_price_in_currency)._change_standard_price(old_price)
+        # With standard_price in vals, the core write already called _change_standard_price.
+        if old_price_in_currency and "standard_price" not in vals:
+            self.with_context(old_price_in_currency=old_price_in_currency)._change_standard_price(
+                {product: product.standard_price for product in self}
+            )
         return res
 
     @api.depends_context("to_date", "company", "warehouse_id")
@@ -65,9 +57,8 @@ class productProduct(models.Model):
 
         products = products._with_valuation_context()
 
-        at_date = fields.Datetime.to_datetime(self.env.context.get("to_date"))
+        at_date = self.env.company._to_datetime_upper_bound(self.env.context.get("to_date"))
         if at_date:
-            at_date = at_date.replace(hour=23, minute=59, second=59)
             products = products.with_context(at_date=at_date)
 
         avg_cost_in_currency_by_product_id = {}
@@ -99,11 +90,11 @@ class productProduct(models.Model):
         for cost_method, product_ids in product_ids_grouped_by_cost_method.items():
             batch = self.env["product.product"].browse(product_ids).with_context(warehouse_id=False)
             if cost_method == "standard":
-                avg_costs, total_values = batch._run_standard_batch_in_currency(at_date=at_date)
+                avg_costs, total_values = batch._run_standard_in_currency(at_date=at_date)
             elif cost_method == "average":
-                avg_costs, total_values = batch._run_average_batch_in_currency(at_date=at_date, force_recompute=True)
+                avg_costs, total_values = batch._run_avco_in_currency(at_date=at_date, force_recompute=True)
             else:
-                avg_costs, total_values = batch._run_fifo_batch_in_currency(at_date=at_date)
+                avg_costs, total_values = batch._run_fifo_in_currency(at_date=at_date)
             avg_cost_in_currency_by_product_id.update(avg_costs)
             total_value_in_currency_by_product_id.update(total_values)
 
@@ -119,205 +110,266 @@ class productProduct(models.Model):
     # Private
     # -------------------------------------------------------------------------
 
-    def _change_standard_price(self, old_price):
-        with_valuation_currency = self.filtered(lambda x: x.valuation_currency_id)
-        super(productProduct, self - with_valuation_currency)._change_standard_price(old_price)
+    def _change_standard_price(self, old_price, valuation_date=None):
+        super()._change_standard_price(old_price, valuation_date=valuation_date)
+        # The core skips a product whose cost in company currency did not change.
         old_price_in_currency = self.env.context.get("old_price_in_currency") or {}
-        # Mismo criterio que el core: respetar valuation_date (p.ej. datetime.min al crear
-        # el producto). Hardcodear now() fechaba el product.value inicial en la fecha real,
-        # y _run_average_batch_in_currency lo tomaba como "último valor manual", filtrando
-        # con date >= esa fecha todos los movimientos históricos reales (valor en moneda = 0).
-        date = self.env.context.get("valuation_date") or fields.Datetime.now()
-        for product in with_valuation_currency:
-            if product.cost_method == "fifo" or (
-                product.standard_price == old_price.get(product)
-                and product.standard_price_in_currency == old_price_in_currency.get(product)
+        date = valuation_date or fields.Datetime.now()
+        product_values = []
+        for product in self.filtered("valuation_currency_id"):
+            old_in_currency = old_price_in_currency.get(product)
+            if (
+                product not in old_price_in_currency
+                or not product.is_storable
+                or product.cost_method == "fifo"
+                or product.standard_price != old_price.get(product)
+                or product.standard_price_in_currency == old_in_currency
             ):
                 continue
-            self.env["product.value"].sudo().create(
+            quantity = product.with_context(to_date=date).sudo().qty_available
+            value = product.standard_price
+            product_values.append(
                 {
                     "product_id": product.id,
-                    "value": product.standard_price,
+                    "quantity": quantity,
+                    "old_cost": value,
+                    "new_cost": value,
+                    "old_value": value * quantity,
+                    "new_value": value * quantity,
+                    "value": value,
                     "value_in_currency": product.standard_price_in_currency,
-                    "valuation_currency_id": product.valuation_currency_id.id,
+                    "previous_value_in_currency": old_in_currency,
                     "company_id": product.company_id.id or self.env.company.id,
                     "date": date,
-                    "description": _(
-                        "Price update from %(old_price)s to %(new_price)s by %(user)s",
-                        old_price=old_price.get(product) or old_price_in_currency.get(product),
-                        new_price=product.standard_price,
+                    "description": self.env._(
+                        "Cost in currency update from %(old_value)s to %(new_value)s for %(quantity)s by %(user)s",
+                        old_value=old_in_currency,
+                        new_value=product.standard_price_in_currency,
+                        quantity=quantity,
                         user=self.env.user.name,
                     ),
                 }
             )
-        return
+        self.env["product.value"].sudo().create(product_values)
 
-    def _get_last_product_value(self, date=None, lot=False):
-        # estoy reemplazando el metodo para agregar value_in_currency.
-        # es mejor ir por un monkey patch?
-        domain = Domain(
-            [
-                ("product_id", "in", self.ids),
-                ("move_id", "=", False),
-                ("company_id", "=", self.env.company.id),
-            ]
-        )
-        if lot:
-            domain &= Domain(["|", ("lot_id", "=", lot.id), ("lot_id", "=", False)])
-        else:
-            domain &= Domain([("lot_id", "=", False)])
-        if date:
-            domain &= Domain([("date", "<=", date)])
+    def _correct_inventory_valuation(self, from_date):
+        """Follow the core replay in the secondary currency.
 
-        query = self.env["product.value"].sudo()._search(domain)
-        query_select = SQL("distinct ON (product_value.product_id) product_value.id")
-        query.order = SQL("product_value.product_id, product_value.date DESC, product_value.id DESC")
-        query._ids = tuple(id_ for (id_,) in self.env.execute_query(query.select(query_select)))
-        product_values = self.env["product.value"].browse(query._ids)
-        product_values.sudo().fetch(["product_id", "value", "value_in_currency", "date"])
-        return {pv.product_id: pv for pv in product_values}
+        FIFO keeps the 19 criterion (no layers in currency), so a corrected outgoing move
+        moves its amount in currency in the same proportion as its company value.
+        """
+        products = self.filtered(lambda p: p.valuation_currency_id and not p.lot_valuated)
+        boundary = from_date - timedelta(seconds=1) if from_date != datetime.min else from_date
+        moves_by_product = products.filtered(
+            lambda p: p.cost_method == "fifo"
+        )._get_stock_moves_with_valuation_by_product(boundary)
+        old_fifo_values = {
+            move.id: move.value for moves in moves_by_product.values() for move in moves.filtered("is_out")
+        }
+        changed_moves = super()._correct_inventory_valuation(from_date)
+        for cost_method, method_products in products.grouped("cost_method").items():
+            if cost_method == "standard":
+                method_products._run_standard_in_currency(at_date=from_date, correction=True)
+            elif cost_method == "average":
+                method_products._run_avco_in_currency(at_date=from_date, correction=True)
+        for move in changed_moves.filtered(lambda m: m.id in old_fifo_values):
+            old_value = old_fifo_values[move.id]
+            if old_value:
+                move.value_in_currency = move.value_in_currency * move.value / old_value
+            else:
+                product = move.product_id.with_company(move.company_id)
+                move.value_in_currency = move._get_valued_qty(signed=True) * product.standard_price_in_currency
+        if products:
+            self.env["stock.move"].search(
+                [
+                    ("product_id", "in", products.ids),
+                    ("company_id", "=", self.env.company.id),
+                    ("date", ">=", boundary),
+                    ("account_move_id", "!=", False),
+                ]
+            )._sync_entry_amount_currency()
+        return changed_moves
 
-    def _run_standard_batch_in_currency(self, at_date=None, lot=None):
-        """Equivalent of _run_standard_batch but using standard_price_in_currency.
-        At a given date reads the last recorded product.value.value_in_currency."""
-        std_price_in_currency_by_product_id = {p.id: p.standard_price_in_currency for p in self}
+    def _run_standard_in_currency(self, at_date=None, lot=None, correction=False):
+        """Twin of _run_standard, reading the cost in the secondary currency."""
+        if at_date and correction and at_date != datetime.min:
+            at_date = at_date - timedelta(seconds=1)
+        std_price_by_product_id = {p.id: p.standard_price_in_currency for p in self}
         if at_date:
-            product_value_by_product = self._get_last_product_value(at_date, lot=lot)
-            std_price_in_currency_by_product_id = {
+            last_value_by_product = self.with_context(
+                exclude_min_valuation_date=not correction
+            )._get_last_product_value(at_date, lot=lot)
+            std_price_by_product_id = {
                 p.id: (
-                    product_value_by_product[p].value_in_currency
-                    if p in product_value_by_product
+                    last_value_by_product[p].value_in_currency
+                    if p in last_value_by_product
                     else p.standard_price_in_currency
                 )
                 for p in self
             }
-        value_by_product_id = {p.id: p.qty_available * std_price_in_currency_by_product_id.get(p.id, 0) for p in self}
-        return std_price_in_currency_by_product_id, value_by_product_id
+        value_by_product_id = {p.id: p.qty_available * std_price_by_product_id.get(p.id, 0) for p in self}
+        if not correction:
+            return std_price_by_product_id, value_by_product_id
 
-    def _run_fifo_batch_in_currency(self, at_date=None, lot=None):
-        """Equivalent of _run_fifo_batch but for the secondary valuation currency.
-        Translates the FIFO stack value (company currency) to valuation_currency
-        using today's exchange rate."""
-        std_price_in_currency_by_product_id = {}
-        value_in_currency_by_product_id = {}
+        moves_by_product = self._get_stock_moves_with_valuation_by_product(at_date)
+        price_history_by_product = self._get_std_price_history_by_product(at_date)
         for product in self:
-            quantity = product.qty_available
-            value = product._run_fifo(quantity, lot, at_date)
-            if value and product.valuation_currency_id:
-                # product.company_id is empty on shared products and _convert would then apply rate 1
-                company = product.company_id or self.env.company
-                value_in_currency = company.currency_id._convert(
-                    from_amount=value,
-                    to_currency=product.valuation_currency_id,
-                    company=company,
-                    date=fields.Date.today(),
-                )
-            else:
-                value_in_currency = 0
-            std_price = value_in_currency / quantity if quantity else 0
-            std_price_in_currency_by_product_id[product.id] = std_price
-            value_in_currency_by_product_id[product.id] = value_in_currency
-        return std_price_in_currency_by_product_id, value_in_currency_by_product_id
+            std_price = std_price_by_product_id.get(product.id, product.standard_price_in_currency)
+            price_changes = iter(price_history_by_product.get(product, self.env["product.value"]))
+            next_change = next(price_changes, None)
+            for move in moves_by_product.get(product, self.env["stock.move"]):
+                while next_change and next_change.date <= move.date:
+                    std_price = next_change.value_in_currency
+                    next_change = next(price_changes, None)
+                if move.is_out:
+                    move.value_in_currency = move._get_valued_qty(signed=True) * std_price
+        return std_price_by_product_id, value_by_product_id
 
-    def _run_average_batch_in_currency(self, at_date=None, lot=None, force_recompute=False):
-        """Replica de _run_average_batch pero calculando el costo promedio en la moneda
-        secundaria (valuation_currency_id) usando value_in_currency de los moves.
+    def _run_fifo_in_currency(self, at_date=None, lot=None):
+        """Twin of ``_run_fifo`` (without ``correction``): the remaining FIFO layers at their
+        own ``value_in_currency``.
 
-        Retorna (std_price_in_currency_by_product_id, value_in_currency_by_product_id).
-        Solo procesa productos que tienen valuation_currency_id definido.
+        Converting the company-currency value instead applies one rate to layers that came
+        in at different rates.
         """
         std_price_in_currency_by_product_id = {}
         value_in_currency_by_product_id = {}
+        products = self.sudo()._with_valuation_context()
+        if at_date:
+            products = products.with_context(to_date=at_date)
+            if lot:
+                lot = lot.with_context(to_date=at_date)
+        for product in products:
+            quantity = lot.product_qty if lot else product.qty_available
+            std_price = product.standard_price_in_currency
+            if product.uom_id.compare(quantity, 0) < 0:
+                if at_date:
+                    last_in = product._get_last_in(at_date)
+                    last_in_qty = last_in._get_valued_qty() if last_in else 0
+                    std_price = last_in.value_in_currency / last_in_qty if last_in_qty else std_price
+                std_price_in_currency_by_product_id[product.id] = std_price
+                value_in_currency_by_product_id[product.id] = quantity * std_price
+                continue
+            fifo_stack, qty_on_first_move = product._get_fifo_stack(lot=lot, at_date=at_date)
+            value = 0
+            for index, move in enumerate(fifo_stack):
+                if index == 0 and qty_on_first_move:
+                    full_qty = move._get_valued_qty()
+                    value += move.value_in_currency * qty_on_first_move / full_qty if full_qty else 0
+                elif lot:
+                    full_qty = move._get_valued_qty()
+                    value += move.value_in_currency * move._get_valued_qty(lot=lot) / full_qty if full_qty else 0
+                else:
+                    value += move.value_in_currency
+            std_price_in_currency_by_product_id[product.id] = value / quantity if quantity else std_price
+            value_in_currency_by_product_id[product.id] = value
+        return std_price_in_currency_by_product_id, value_in_currency_by_product_id
+
+    def _get_fifo_value_in_currency(self, quantity, lot=None, stack_size_extra_qty=0):
+        """Twin of ``_get_fifo_value``: the value in currency of the next outgoing
+        ``quantity``, consuming the same layers in the same order and proportion as the
+        core, at their own ``value_in_currency``."""
+        self.ensure_one()
+        if self.uom_id.compare(quantity, 0) <= 0:
+            return quantity * self.standard_price_in_currency
+
+        fifo_cost = 0
+        fifo_stack, qty_on_first_move = self._get_fifo_stack(lot=lot, stack_size_extra_qty=stack_size_extra_qty)
+        last_move = False
+        while quantity > 0 and fifo_stack:
+            move = fifo_stack.pop(0)
+            last_move = move
+            if qty_on_first_move:
+                in_qty = qty_on_first_move
+                in_value = move.value_in_currency * in_qty / move._get_valued_qty()
+                qty_on_first_move = 0
+            else:
+                in_qty = move._get_valued_qty(lot=lot)
+                in_value = move.value_in_currency
+                if lot:
+                    valued_qty = move._get_valued_qty()
+                    in_value = in_value * in_qty / valued_qty if valued_qty else 0
+            if in_qty > quantity:
+                in_value = in_value * quantity / in_qty
+                in_qty = quantity
+            fifo_cost += in_value
+            quantity -= in_qty
+        # Same extrapolation as the core when more quantity is required than available
+        if quantity > 0:
+            if last_move and last_move.quantity:
+                fifo_cost += quantity * (last_move.value_in_currency / last_move.quantity)
+            else:
+                fifo_cost += quantity * self.standard_price_in_currency
+        return fifo_cost
+
+    def _run_avco_in_currency(self, at_date=None, lot=None, force_recompute=False, correction=False):
+        """Twin of _run_avco, replaying value_in_currency. With ``correction`` it rewrites
+        the amount in currency of the outgoing moves after ``at_date``."""
+        if at_date and correction and at_date != datetime.min:
+            at_date = at_date - timedelta(seconds=1)
+        std_price_by_product_id = {}
+        value_by_product_id = {}
         quantity_by_product_id = {}
 
-        # Solo tiene sentido para productos con moneda de valuación
         products = self.filtered(lambda p: p.valuation_currency_id)
         if not products:
-            return std_price_in_currency_by_product_id, value_in_currency_by_product_id
+            return std_price_by_product_id, value_by_product_id
 
         if not at_date and not force_recompute:
-            std_price_in_currency_by_product_id = {p.id: p.standard_price_in_currency for p in products}
-            value_in_currency_by_product_id = {
-                p.id: p.qty_available * std_price_in_currency_by_product_id.get(p.id, 0) for p in products
-            }
-            return std_price_in_currency_by_product_id, value_in_currency_by_product_id
+            std_price_by_product_id = {p.id: p.standard_price_in_currency for p in products}
+            value_by_product_id = {p.id: p.qty_available * std_price_by_product_id[p.id] for p in products}
+            return std_price_by_product_id, value_by_product_id
 
         moves_domain = Domain(
             [
                 ("product_id", "in", products._as_query()),
                 ("company_id", "=", self.env.company.id),
                 "|",
-                "|",
                 ("is_in", "=", True),
-                ("is_dropship", "=", True),
                 ("is_out", "=", True),
             ]
         )
         if lot:
             moves_domain &= Domain([("move_line_ids.lot_id", "in", lot.id)])
-        if at_date:
+        if at_date and not correction:
             moves_domain &= Domain([("date", "<=", at_date)])
 
-        move_fields = [
-            "date",
-            "is_dropship",
-            "is_in",
-            "is_out",
-            "location_dest_id",
-            "location_id",
-            "move_line_ids",
-            "picked",
-            "value",
-            "value_in_currency",
-            "product_id",
-        ]
-        last_manual_value_by_product = products._get_last_product_value(at_date, lot=lot)
-        oldest_manual_value = (
-            min(pv.date for pv in last_manual_value_by_product.values()) if last_manual_value_by_product else False
-        )
-        if oldest_manual_value:
-            moves_domain &= Domain([("date", ">=", oldest_manual_value)])
-
-        moves = self.env["stock.move"].search_fetch(
-            moves_domain,
-            field_names=move_fields,
-            order="date, id",
-        )
-        moves.move_line_ids.fetch(
-            [
-                "company_id",
-                "location_id",
-                "location_dest_id",
-                "lot_id",
-                "owner_id",
-                "picked",
-                "quantity_product_uom",
-            ]
-        )
-
-        moves_by_product = moves.grouped(key=lambda m: m.product_id)
-
-        # Punto de partida: último valor manual registrado en product.value
-        for manual_value in last_manual_value_by_product.values():
+        from_date_by_product_id = {}
+        for manual_value in products._get_last_product_value(at_date, lot=lot).values():
             product = manual_value.product_id
-            quantity = product.with_context(to_date=manual_value.date).qty_available
-
-            std_price_in_currency_by_product_id[product.id] = manual_value.value_in_currency
+            if lot:
+                quantity = lot.with_context(
+                    to_date=manual_value.date, allowed_company_ids=self.env.company.ids
+                ).product_qty
+            else:
+                quantity = product.with_context(
+                    to_date=manual_value.date, allowed_company_ids=self.env.company.ids
+                ).qty_available
+            std_price_by_product_id[product.id] = manual_value.value_in_currency
             quantity_by_product_id[product.id] = quantity
-            value_in_currency_by_product_id[product.id] = manual_value.value_in_currency * quantity
+            value_by_product_id[product.id] = manual_value.value_in_currency * quantity
+            from_date_by_product_id[product.id] = manual_value.date
 
-            product_moves = moves_by_product.get(product, self.env["stock.move"])
-            index = bisect(product_moves, manual_value.date, key=lambda m: m.date)
-            moves_by_product[product] = product_moves[index:]
-
-        # Reproducir el historial de valuación en moneda secundaria
-        for product, product_moves in moves_by_product.items():
+        price_history_by_product = products._get_std_price_history_by_product(at_date) if correction else {}
+        moves = self.env["stock.move"].search(moves_domain, order="product_id, date, id")
+        for product, product_moves in moves.grouped("product_id").items():
             quantity = quantity_by_product_id.get(product.id, 0)
-            average_cost = std_price_in_currency_by_product_id.get(product.id, 0)
-            value = value_in_currency_by_product_id.get(product.id, 0)
-
+            average_cost = std_price_by_product_id.get(product.id)
+            value = value_by_product_id.get(product.id, 0)
+            valuation_from_date = from_date_by_product_id.get(product.id)
+            price_changes = iter(price_history_by_product.get(product, self.env["product.value"]))
+            next_change = next(price_changes, None)
             for move in product_moves:
-                if move.is_in or move.is_dropship:
+                if valuation_from_date and move.date <= valuation_from_date:
+                    continue
+                if average_cost is None:
+                    valued_qty = move._get_valued_qty()
+                    average_cost = abs(move.value_in_currency) / valued_qty if valued_qty else 0
+                while next_change and next_change.date <= move.date:
+                    average_cost = next_change.value_in_currency
+                    value = average_cost * quantity
+                    next_change = next(price_changes, None)
+                if move.is_in:
                     in_qty = move._get_valued_qty()
                     in_value = move.value_in_currency
                     if lot:
@@ -328,24 +380,25 @@ class productProduct(models.Model):
                     quantity += in_qty
                     if previous_qty > 0:
                         value += in_value
-                        average_cost = value / quantity if quantity else average_cost
-                    elif previous_qty <= 0:
+                        average_cost = value / quantity
+                    else:
                         average_cost = in_value / in_qty if in_qty else average_cost
                         value = average_cost * quantity
-                if move.is_out or move.is_dropship:
+                if move.is_out:
                     out_qty = move._get_valued_qty()
                     out_value = out_qty * average_cost
                     if lot:
                         lot_qty = move._get_valued_qty(lot)
                         out_value = (out_value * lot_qty / out_qty) if out_qty else 0
                         out_qty = lot_qty
+                    if correction and move.date > at_date:
+                        move.value_in_currency = -out_value
                     value -= out_value
                     quantity -= out_qty
-
-            std_price_in_currency_by_product_id[product.id] = average_cost
-            value_in_currency_by_product_id[product.id] = value
-
-        return std_price_in_currency_by_product_id, value_in_currency_by_product_id
+            std_price_by_product_id[product.id] = average_cost or 0
+            value_by_product_id[product.id] = value
+            quantity_by_product_id[product.id] = quantity
+        return std_price_by_product_id, value_by_product_id
 
     def _update_standard_price(self, extra_value=None, extra_quantity=None):
         """Extiende _update_standard_price para también actualizar standard_price_in_currency
@@ -353,7 +406,7 @@ class productProduct(models.Model):
         super()._update_standard_price(extra_value=extra_value, extra_quantity=extra_quantity)
 
         products_with_currency = self.filtered(lambda p: p.valuation_currency_id and not p.lot_valuated)
-        if not products_with_currency:
+        if not products_with_currency or self.env.context.get("skip_standard_price_in_currency"):
             return
 
         # Agrupar por cost_method para actualizar standard_price_in_currency
@@ -368,7 +421,7 @@ class productProduct(models.Model):
                 continue
 
             if cost_method == "average":
-                new_prices_in_currency = products._run_average_batch_in_currency(force_recompute=True)[0]
+                new_prices_in_currency = products._run_avco_in_currency(force_recompute=True)[0]
                 for product in products:
                     if product.id in new_prices_in_currency:
                         product.with_context(
@@ -377,19 +430,18 @@ class productProduct(models.Model):
                 continue
 
             if cost_method == "fifo":
-                # Para FIFO: ratio entre standard_price_in_currency y standard_price
-                # proporcional al último precio de entrada, usando la tasa de la moneda actual.
+                # Same rule as the core: remaining layers / quantity, or the last incoming
+                # price when there is no stock left.
+                new_prices_in_currency = products._run_fifo_in_currency()[0]
                 for product in products:
                     qty_available = product._with_valuation_context().qty_available
-                    if product.uom_id.compare(qty_available, 0) > 0 and product.standard_price:
-                        # Calcular usando la tasa de cambio actual entre company_currency y valuation_currency
-                        company = product.company_id or self.env.company
-                        new_price_in_currency = company.currency_id._convert(
-                            from_amount=product.standard_price,
-                            to_currency=product.valuation_currency_id,
-                            company=company,
-                            date=fields.Date.today(),
-                        )
+                    new_price_in_currency = None
+                    if product.uom_id.compare(qty_available, 0) > 0:
+                        new_price_in_currency = new_prices_in_currency.get(product.id)
+                    elif last_in := product._get_last_in():
+                        if last_in_qty := last_in._get_valued_qty():
+                            new_price_in_currency = last_in.value_in_currency / last_in_qty
+                    if new_price_in_currency is not None:
                         product.with_context(
                             disable_auto_revaluation=True
                         ).sudo().standard_price_in_currency = new_price_in_currency

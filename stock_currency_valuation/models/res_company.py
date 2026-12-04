@@ -7,17 +7,17 @@ from odoo.fields import Domain
 class ResCompany(models.Model):
     _inherit = "res.company"
 
-    def stock_value_in_currency(self, accounts_by_product=None, at_date=None):
+    def get_inventory_value_in_currency(self, accounts_by_product=None, at_date=None):
         """Inventory value per ``(valuation account, secondary currency)``.
 
-        Twin of ``stock_value``, which answers the same in company currency. Keyed by
+        Twin of ``get_inventory_value``, which answers the same in company currency. Keyed by
         currency as well because one valuation account can gather products valued in
         different secondary currencies; products without one contribute nothing.
         """
         self.ensure_one()
         value_by_account = defaultdict(float)
         if not accounts_by_product:
-            accounts_by_product = self.with_context(prefetch_fields=False)._get_accounts_by_product()
+            accounts_by_product = self.with_context(prefetch_fields=False)._get_accounts_by_product(at_date)
         for product, accounts in accounts_by_product.items():
             scoped = product.with_company(self)
             currency = scoped.valuation_currency_id
@@ -28,11 +28,11 @@ class ResCompany(models.Model):
             ).total_value_in_currency
         return value_by_account
 
-    def stock_accounting_value_in_currency(self, accounts_by_product=None, at_date=None):
+    def get_inventory_accounting_value_in_currency(self, accounts_by_product=None, at_date=None):
         """Booked value per ``(valuation account, secondary currency)``, off the
         ``amount_currency`` of the posted journal items.
 
-        Twin of ``stock_accounting_value``. It only sees what was booked WITH a secondary
+        Twin of ``get_inventory_accounting_value``. It only sees what was booked WITH a secondary
         amount, so entries posted before this module did carry none and contribute zero —
         the column is not retroactive, and that is documented rather than estimated.
 
@@ -42,7 +42,7 @@ class ResCompany(models.Model):
         """
         self.ensure_one()
         if not accounts_by_product:
-            accounts_by_product = self._get_accounts_by_product()
+            accounts_by_product = self._get_accounts_by_product(at_date)
         account_data = defaultdict(float)
         currencies = self.env["res.currency"]
         accounts = self.env["account.account"]
@@ -75,36 +75,21 @@ class ResCompany(models.Model):
         """The single secondary currency of each valuation account, or nothing.
 
         A journal item carries ONE currency, so an account gathering products valued in
-        different secondary currencies cannot state them all. Rather than pick one and be
-        wrong, such an account is left out and its closing line stays in company currency
-        — the same "one or none" rule the valuation wizard applies to its draft.
+        different secondary currencies cannot state them all: such an account is left out
+        and its closing stays in company currency, the same "one or none" rule the
+        valuation wizard applies to its draft.
 
-        Products with NO secondary currency disqualify the account just the same, and that
-        is the common case rather than the exotic one: a category is valued in a second
-        currency while the rest of the catalogue, on the same default valuation account,
-        is not. The closing line of an account is split into one line per product and the
-        secondary amount is shared out across ALL of them, so those products take a slice
-        of an amount that is not theirs and the one actually valued in that currency is
-        left with a fraction of its own value. Measured on a database with demo data: of
-        100 in secondary currency belonging to a single product, that product kept 14,49
-        and the rest went to a dozen furniture products valued in no second currency at
-        all. An account that mixes them cannot be stated in one currency, so it stays in
-        company currency until it holds only products valued in the same one — in
-        practice, giving the category its own valuation account.
+        Products valued in NO secondary currency do not disqualify the account (PO
+        decision, task 76658): the closing is split into one line per product, and each
+        product valued in the currency takes its own amount in it while the others stay in
+        company currency (see ``_balance_valuation_extra_vals``).
         """
         currencies_by_account = defaultdict(lambda: self.env["res.currency"])
-        mixed_accounts = self.env["account.account"]
         for product, accounts in accounts_by_product.items():
             currency = product.with_company(self).valuation_currency_id
             if currency:
                 currencies_by_account[accounts["valuation"]] |= currency
-            else:
-                mixed_accounts |= accounts["valuation"]
-        return {
-            account: currencies
-            for account, currencies in currencies_by_account.items()
-            if len(currencies) == 1 and account not in mixed_accounts
-        }
+        return {account: currencies for account, currencies in currencies_by_account.items() if len(currencies) == 1}
 
     def _annotate_valuation_vals(self, vals_list, accounts_by_product, at_date=None):
         """Put the secondary amount on the closing vals, before they are split per product.
@@ -115,9 +100,11 @@ class ResCompany(models.Model):
         company-currency notion today, with no secondary twin, so netting it would mix
         units.
 
-        Each pair of vals carries the amount with the sign of its own leg, so the entry
-        adds up to zero in the secondary currency too. ``_get_valuation_val_extra_vals``
-        prorates it afterwards when the line is split per product.
+        Each pair of vals carries the amount with opposite signs, so the entry adds up to
+        zero in the secondary currency too. A counterpart whose balance goes the other way
+        cannot carry it (``_check_amount_currency_balance_sign``): pesos and dollars moving
+        in opposite directions, by the rates or by products valued in no currency on the
+        same account. It stays in company currency rather than failing the closing.
         """
         vals_list = super()._annotate_valuation_vals(vals_list, accounts_by_product, at_date=at_date)
         if not vals_list:
@@ -125,13 +112,11 @@ class ResCompany(models.Model):
         currency_by_account = self._get_valuation_currency_by_account(accounts_by_product)
         if not currency_by_account:
             return vals_list
-        inventory = self.stock_value_in_currency(accounts_by_product, at_date)
-        booked = self.stock_accounting_value_in_currency(accounts_by_product, at_date)
+        inventory = self.get_inventory_value_in_currency(accounts_by_product, at_date)
+        booked = self.get_inventory_accounting_value_in_currency(accounts_by_product, at_date)
         Account = self.env["account.account"]
         # Walked TWO BY TWO: the vals come as pairs —valuation leg plus counterpart, as
         # ``_prepare_inventory_aml_vals`` returns them— and BOTH have to be annotated.
-        # Annotating only the valuation leg moves it to the secondary currency and leaves
-        # its counterpart alone in the company one, so neither group adds up to zero.
         for first, second in zip(vals_list[0::2], vals_list[1::2]):
             legs = {}
             for vals in (first, second):
@@ -143,19 +128,83 @@ class ResCompany(models.Model):
             # is another product's valuation account).
             if len(legs) != 1:
                 continue
-            account = next(iter(legs))
+            account, valuation_vals = next(iter(legs.items()))
             currency = currency_by_account[account]
-            balance_in_currency = inventory.get((account, currency), 0.0) - booked.get((account, currency), 0.0)
+            balance_in_currency = currency.round(
+                inventory.get((account, currency), 0.0) - booked.get((account, currency), 0.0)
+            )
             if currency.is_zero(balance_in_currency):
                 continue
-            amount = abs(balance_in_currency)
             for vals in (first, second):
-                # Each leg carries the amount with the sign of its own balance, so the pair
-                # nets to zero in the secondary currency exactly as it does in the company
-                # one.
-                vals["currency_id"] = currency.id
-                vals["amount_currency"] = amount if vals["debit"] else -amount
+                amount = balance_in_currency if vals is valuation_vals else -balance_in_currency
+                # The valuation leg is annotated anyway: it is split per product next, and
+                # each share is checked on its own there.
+                if vals is valuation_vals or self._amount_currency_fits_balance(vals["balance"], amount):
+                    vals["currency_id"] = currency.id
+                    vals["amount_currency"] = amount
         return vals_list
+
+    @staticmethod
+    def _amount_currency_fits_balance(balance, amount_currency):
+        """Whether a journal item can carry both: core requires them on the same side."""
+        return (balance >= 0 and amount_currency >= 0) or (balance <= 0 and amount_currency <= 0)
+
+    def _split_valuation_vals_by_product(self, vals_list, accounts_by_product, at_date=None, deltas_by_product=None):
+        """When each product takes its own pending difference (the full closing), give it
+        its own difference in the secondary currency too, instead of a share of the
+        account's amount prorated by the company-currency balances, which hands a product
+        an amount that is not its own: one valued in no currency, or one whose layers came
+        in at another rate (ingadhoc/stock#1087).
+
+        A closing filtered by Movement Type passes its own ``deltas_by_product`` and keeps
+        the proration: there is no per-origin secondary value to book per product.
+        """
+        company = self
+        if deltas_by_product is None:
+            company = self.with_context(
+                valuation_deltas_in_currency=self._get_pending_valuation_deltas_in_currency(
+                    accounts_by_product, at_date
+                )
+            )
+        return super(ResCompany, company)._split_valuation_vals_by_product(
+            vals_list, accounts_by_product, at_date=at_date, deltas_by_product=deltas_by_product
+        )
+
+    def _get_pending_valuation_deltas_in_currency(self, accounts_by_product, at_date=None):
+        """Each product's inventory value in the secondary currency minus the
+        ``amount_currency`` already booked for it, by ``(account id, product id)``."""
+        currency_by_account = self._get_valuation_currency_by_account(accounts_by_product)
+        products = self.env["product.product"].browse(
+            product.id
+            for product, accounts in accounts_by_product.items()
+            if accounts.get("valuation") in currency_by_account and product.with_company(self).valuation_currency_id
+        )
+        if not products:
+            return {}
+        domain = Domain(
+            [
+                ("account_id", "in", [account.id for account in currency_by_account]),
+                ("company_id", "=", self.id),
+                ("parent_state", "=", "posted"),
+                ("product_id", "in", products.ids),
+                ("currency_id", "in", [currency.id for currency in currency_by_account.values()]),
+            ]
+        )
+        if at_date:
+            domain &= Domain([("date", "<=", at_date)])
+        booked = {
+            (account.id, product.id, currency): amount
+            for account, product, currency, amount in self.env["account.move.line"]._read_group(
+                domain, ["account_id", "product_id", "currency_id"], ["amount_currency:sum"]
+            )
+        }
+        deltas = {}
+        for product in products:
+            account = accounts_by_product[product]["valuation"]
+            currency = currency_by_account[account]
+            inventory_value = product.with_company(self).with_context(to_date=at_date).total_value_in_currency
+            deltas[account.id, product.id] = inventory_value - booked.get((account.id, product.id, currency), 0.0)
+        return deltas
 
     def _get_valuation_val_extra_vals(self, vals, balance, net):
         """Prorate the secondary amount with the SAME denominator as the balance.
@@ -174,27 +223,51 @@ class ResCompany(models.Model):
         return res
 
     def _balance_valuation_extra_vals(self, vals, product_vals):
-        """Round every share and give the leftover to the largest one, so the split adds up
-        to the secondary amount of the line it came from, to the cent.
+        """Settle the secondary amount of each line of the split.
 
-        Rounding each share on its own leaves the entry off by a cent in the secondary
-        currency —three products sharing 100 take 33,33 each and 0,01 goes missing— and
-        nothing downstream catches it: the entry balances in company currency, so it posts.
-        The leftover goes to the largest share because that is where it is worth least in
-        relative terms.
+        With the deltas of the full closing, each product valued in the currency takes its
+        own difference, each product valued in none goes back to company currency, and the
+        line with no product takes what is left. Otherwise the prorated shares are rounded
+        and the leftover cent goes to the largest one, so the split adds up to the amount
+        of the line it came from: three products sharing 100 take 33,33 each and 0,01 would
+        go missing, unnoticed, since the entry balances in company currency.
+
+        A share whose balance goes the other way stays in company currency (see
+        ``_annotate_valuation_vals``).
         """
         product_vals = super()._balance_valuation_extra_vals(vals, product_vals)
         amount_currency = vals.get("amount_currency")
         currency = self.env["res.currency"].browse(vals.get("currency_id"))
         if not (amount_currency and currency):
             return product_vals
-        shares = [share for share in product_vals if share.get("amount_currency")]
-        if not shares:
-            return product_vals
-        for share in shares:
-            share["amount_currency"] = currency.round(share["amount_currency"])
-        leftover = currency.round(amount_currency - sum(share["amount_currency"] for share in shares))
-        if not currency.is_zero(leftover):
-            largest = max(shares, key=lambda share: abs(share["amount_currency"]))
-            largest["amount_currency"] = currency.round(largest["amount_currency"] + leftover)
+        deltas = self.env.context.get("valuation_deltas_in_currency") or {}
+        if any((vals["account_id"], share.get("product_id")) in deltas for share in product_vals):
+            unattributed = []
+            assigned = 0.0
+            for share in product_vals:
+                if not share.get("product_id"):
+                    unattributed.append(share)
+                    continue
+                key = (vals["account_id"], share["product_id"])
+                share["amount_currency"] = currency.round(deltas[key]) if key in deltas else None
+                if share["amount_currency"] is not None:
+                    assigned += share["amount_currency"]
+            for share in unattributed:
+                share["amount_currency"] = currency.round(amount_currency - assigned)
+                assigned = amount_currency
+        else:
+            shares = [share for share in product_vals if share.get("amount_currency")]
+            for share in shares:
+                share["amount_currency"] = currency.round(share["amount_currency"])
+            leftover = currency.round(amount_currency - sum(share["amount_currency"] for share in shares))
+            if shares and not currency.is_zero(leftover):
+                largest = max(shares, key=lambda share: abs(share["amount_currency"]))
+                largest["amount_currency"] = currency.round(largest["amount_currency"] + leftover)
+        for share in product_vals:
+            amount = share.get("amount_currency")
+            if amount is None or not self._amount_currency_fits_balance(share["balance"], amount):
+                # Company currency: the product is valued in none, or its two amounts go
+                # opposite ways.
+                share["currency_id"] = self.currency_id.id
+                share["amount_currency"] = share["balance"]
         return product_vals
