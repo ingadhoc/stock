@@ -207,7 +207,8 @@ class TestStockCurrencyValuationCommon(TransactionCase):
         with freeze_time(date_str):
             return_pick = source_picking._create_return()
             move = return_pick.move_ids
-            move.quantity = qty
+            # The return is born with zero demand: set it too, or stock_ux blocks the quantity.
+            move.write({"product_uom_qty": qty, "quantity": qty})
             move.picked = True
             return_pick.button_validate()
             self.assertEqual(return_pick.state, "done")
