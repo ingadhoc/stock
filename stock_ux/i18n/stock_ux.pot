@@ -1187,6 +1187,12 @@ msgid "Set all undone"
 msgstr ""
 
 #. module: stock_ux
+#. odoo-python
+#: code:addons/stock_ux/models/stock_picking.py:0
+msgid "Set the number of packages of these transfers: %s"
+msgstr ""
+
+#. module: stock_ux
 #: model:ir.model.fields,field_description:stock_ux.field_stock_warehouse__code
 msgid "Short Name"
 msgstr ""
@@ -1304,12 +1310,6 @@ msgid ""
 "The file does not say where the count was taken and there is more than one "
 "warehouse to take it in, so every row would land in \"%(location)s\". Add "
 "the location column, or the column that identifies each stock line."
-msgstr ""
-
-#. module: stock_ux
-#. odoo-python
-#: code:addons/stock_ux/models/stock_picking.py:0
-msgid "The number of packages cannot be 0"
 msgstr ""
 
 #. module: stock_ux
