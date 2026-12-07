@@ -1168,6 +1168,12 @@ msgid "Set all undone"
 msgstr "Establecer todo sin realizar"
 
 #. module: stock_ux
+#. odoo-python
+#: code:addons/stock_ux/models/stock_picking.py:0
+msgid "Set the number of packages of these transfers: %s"
+msgstr "Falta el número de paquetes en estas transferencias: %s"
+
+#. module: stock_ux
 #: model:ir.model.fields,field_description:stock_ux.field_stock_warehouse__code
 msgid "Short Name"
 msgstr ""
@@ -1305,12 +1311,6 @@ msgstr ""
 "Cuando el stock virtual desciende por debajo de la cantidad mínima "
 "especificada para este campo, Odoo genera un aprovisionamiento para que la "
 "cantidad prognosticada supere esta cantidad mínima."
-
-#. module: stock_ux
-#. odoo-python
-#: code:addons/stock_ux/models/stock_picking.py:0
-msgid "The number of packages cannot be 0"
-msgstr "El número de paquetes no puede ser 0"
 
 #. module: stock_ux
 #. odoo-python

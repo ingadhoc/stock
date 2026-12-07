@@ -1123,6 +1123,12 @@ msgid "Set all undone"
 msgstr ""
 
 #. module: stock_ux
+#. odoo-python
+#: code:addons/stock_ux/models/stock_picking.py:0
+msgid "Set the number of packages of these transfers: %s"
+msgstr ""
+
+#. module: stock_ux
 #: model:ir.model.fields,field_description:stock_ux.field_stock_warehouse__code
 msgid "Short Name"
 msgstr ""
@@ -1245,12 +1251,6 @@ msgstr ""
 #. module: stock_ux
 #: model:ir.model.fields,help:stock_ux.field_stock_warehouse_orderpoint__product_min_qty
 msgid "The minimum Stock level that will trigger a replenishment."
-msgstr ""
-
-#. module: stock_ux
-#. odoo-python
-#: code:addons/stock_ux/models/stock_picking.py:0
-msgid "The number of packages cannot be 0"
 msgstr ""
 
 #. module: stock_ux
