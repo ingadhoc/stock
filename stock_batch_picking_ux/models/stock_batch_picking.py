@@ -120,7 +120,8 @@ class StockPickingBatch(models.Model):
             rec.picking_ids = rec.picking_ids.filtered(lambda p: p.partner_id == rec.partner_id)
 
     def action_done(self):
-        for rec in self:
+        # Packages go on the batch only when it has a partner; otherwise each picking keeps its own.
+        for rec in self.filtered("partner_id"):
             if rec.restrict_number_package and not rec.number_of_packages > 0:
                 raise UserError(_("The number of packages can not be 0"))
             if rec.number_of_packages:

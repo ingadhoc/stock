@@ -5,9 +5,9 @@
         <field name="priority">99</field>
         <field name="inherit_id" ref="stock.view_picking_form"/>
         <field name="arch" type="xml">
-            <!-- si hay batch los paquetes los definimos por batch -->
+            <!-- en un lote con cliente los paquetes los definimos en el lote -->
             <field name="number_of_packages" position="attributes">
-                <attribute name="invisible">batch_id</attribute>
+                <attribute name="invisible">picking_type_code == 'incoming' or batch_partner_id</attribute>
             </field>
         </field>
     </record>
