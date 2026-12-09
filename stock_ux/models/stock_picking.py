@@ -41,7 +41,12 @@ class StockPicking(models.Model):
             )
         )
         if restricted_pickings:
-            raise UserError(_("The number of packages cannot be 0"))
+            raise UserError(
+                _(
+                    "Set the number of packages of these transfers: %s",
+                    ", ".join(restricted_pickings.mapped("name")),
+                )
+            )
 
         return super().button_validate()
 
