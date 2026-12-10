@@ -97,7 +97,7 @@ class StockMove(models.Model):
             and float_is_zero(move.product_id.sudo().quantity_svl, precision_rounding=move.product_id.uom_id.rounding)
         ):
             product = move.product_id.with_company(move.company_id.id)
-            product.sudo().write(
+            product.with_context(disable_auto_svl=True).sudo().write(
                 {
                     "standard_price_in_currency": move._get_currency_price_unit(
                         default=product.standard_price_in_currency
