@@ -30,11 +30,131 @@ class StockMove(models.Model):
         for move in self:
             move.standard_price_in_currency = move.product_id.with_company(move.company_id).standard_price_in_currency
 
+<<<<<<< 59e7546706c226e5e04ffe1b63c9550395ec3b82
     def _inverse_value_in_currency_manual(self):
         for move in self:
             if move.value_manual_in_currency == move.value_in_currency:
                 continue
             self.env["product.value"].create(
+||||||| af914043e4fef095bd56f7857888a16b289f962f
+    def product_price_update_before_done(self, forced_qty=None):
+        super().product_price_update_before_done(forced_qty=forced_qty)
+        # Actualizo tambien el costo en moneda
+        tmpl_dict = defaultdict(lambda: 0.0)
+        # adapt standard price on incomming moves if the product cost_method is 'average'
+        std_price_update = {}
+        for move in self.filtered(
+            lambda move: move._is_in()
+            and move.with_company(move.company_id).product_id.categ_id.valuation_currency_id
+            and move.with_company(move.company_id).product_id.cost_method == "average"
+        ):
+            product_with_company = move.product_id.with_company(move.company_id)
+            product_tot_qty_available = product_with_company.sudo().quantity_svl + tmpl_dict[move.product_id.id]
+            rounding = product_with_company.uom_id.rounding
+
+            valued_move_lines = move._get_in_move_lines()
+            qty_done = 0
+            for valued_move_line in valued_move_lines:
+                qty_done += valued_move_line.product_uom_id._compute_quantity(
+                    valued_move_line.qty_done, product_with_company.uom_id
+                )
+
+            qty = forced_qty or qty_done
+            if float_is_zero(product_tot_qty_available, precision_rounding=rounding):
+                new_std_price_in_currency = move._get_currency_price_unit(
+                    default=product_with_company.standard_price_in_currency
+                )
+            elif float_is_zero(
+                product_tot_qty_available + move.product_qty, precision_rounding=rounding
+            ) or float_is_zero(product_tot_qty_available + qty, precision_rounding=rounding):
+                new_std_price_in_currency = move._get_currency_price_unit(
+                    default=product_with_company.standard_price_in_currency
+                )
+            else:
+                # Get the standard price
+                amount_unit = (
+                    std_price_update.get((move.company_id.id, move.product_id.id))
+                    or product_with_company.standard_price_in_currency
+                )
+                new_std_price_in_currency = (
+                    (amount_unit * product_tot_qty_available)
+                    + (move._get_currency_price_unit(default=amount_unit) * qty)
+                ) / (product_tot_qty_available + qty)
+
+            tmpl_dict[move.product_id.id] += qty_done
+            # Write the standard price, as SUPERUSER_ID because a warehouse manager may not have the right to write on products
+            product_with_company.with_context(disable_auto_svl=True).sudo().write(
+                {"standard_price_in_currency": new_std_price_in_currency}
+            )
+
+            std_price_update[move.company_id.id, move.product_id.id] = new_std_price_in_currency
+        # adapt standard price on incomming moves if the product cost_method is 'fifo'
+        for move in self.filtered(
+            lambda move: move.with_company(move.company_id).product_id.cost_method == "fifo"
+            and float_is_zero(move.product_id.sudo().quantity_svl, precision_rounding=move.product_id.uom_id.rounding)
+        ):
+            product = move.product_id.with_company(move.company_id.id)
+            product.sudo().write(
+=======
+    def product_price_update_before_done(self, forced_qty=None):
+        super().product_price_update_before_done(forced_qty=forced_qty)
+        # Actualizo tambien el costo en moneda
+        tmpl_dict = defaultdict(lambda: 0.0)
+        # adapt standard price on incomming moves if the product cost_method is 'average'
+        std_price_update = {}
+        for move in self.filtered(
+            lambda move: move._is_in()
+            and move.with_company(move.company_id).product_id.categ_id.valuation_currency_id
+            and move.with_company(move.company_id).product_id.cost_method == "average"
+        ):
+            product_with_company = move.product_id.with_company(move.company_id)
+            product_tot_qty_available = product_with_company.sudo().quantity_svl + tmpl_dict[move.product_id.id]
+            rounding = product_with_company.uom_id.rounding
+
+            valued_move_lines = move._get_in_move_lines()
+            qty_done = 0
+            for valued_move_line in valued_move_lines:
+                qty_done += valued_move_line.product_uom_id._compute_quantity(
+                    valued_move_line.qty_done, product_with_company.uom_id
+                )
+
+            qty = forced_qty or qty_done
+            if float_is_zero(product_tot_qty_available, precision_rounding=rounding):
+                new_std_price_in_currency = move._get_currency_price_unit(
+                    default=product_with_company.standard_price_in_currency
+                )
+            elif float_is_zero(
+                product_tot_qty_available + move.product_qty, precision_rounding=rounding
+            ) or float_is_zero(product_tot_qty_available + qty, precision_rounding=rounding):
+                new_std_price_in_currency = move._get_currency_price_unit(
+                    default=product_with_company.standard_price_in_currency
+                )
+            else:
+                # Get the standard price
+                amount_unit = (
+                    std_price_update.get((move.company_id.id, move.product_id.id))
+                    or product_with_company.standard_price_in_currency
+                )
+                new_std_price_in_currency = (
+                    (amount_unit * product_tot_qty_available)
+                    + (move._get_currency_price_unit(default=amount_unit) * qty)
+                ) / (product_tot_qty_available + qty)
+
+            tmpl_dict[move.product_id.id] += qty_done
+            # Write the standard price, as SUPERUSER_ID because a warehouse manager may not have the right to write on products
+            product_with_company.with_context(disable_auto_svl=True).sudo().write(
+                {"standard_price_in_currency": new_std_price_in_currency}
+            )
+
+            std_price_update[move.company_id.id, move.product_id.id] = new_std_price_in_currency
+        # adapt standard price on incomming moves if the product cost_method is 'fifo'
+        for move in self.filtered(
+            lambda move: move.with_company(move.company_id).product_id.cost_method == "fifo"
+            and float_is_zero(move.product_id.sudo().quantity_svl, precision_rounding=move.product_id.uom_id.rounding)
+        ):
+            product = move.product_id.with_company(move.company_id.id)
+            product.with_context(disable_auto_svl=True).sudo().write(
+>>>>>>> 28aa7fd24b27004034971ae652634d22d8bd08ce
                 {
                     "move_id": move.id,
                     "value_in_currency": move.value_manual_in_currency,
