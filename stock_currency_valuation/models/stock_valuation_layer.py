@@ -38,7 +38,8 @@ class StockValuationLayer(models.Model):
             else:
                 rec.manual_currency_rate = False
 
-    @api.depends("categ_id", "value", "bypass_currency_valuation", "stock_valuation_layer_id", "manual_currency_rate")
+    # Not on categ_id: changing a product category must not revalue its existing layers at today's cost.
+    @api.depends("value", "bypass_currency_valuation", "stock_valuation_layer_id", "manual_currency_rate")
     def _compute_other_currency_values(self):
         for rec in self:
             # Agrego este hack para evitar recomputar este campo luego de la
