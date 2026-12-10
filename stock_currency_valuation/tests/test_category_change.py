@@ -1,6 +1,6 @@
 from odoo.tests.common import TransactionCase, tagged
 
-from .common import set_on_hand
+from .common import receive_purchase, set_on_hand
 
 
 @tagged("post_install", "-at_install")
@@ -22,14 +22,7 @@ class TestCategoryChange(TransactionCase):
             .with_company(cls.env.company)
         )
         # a spare part that comes in at cost 0 and goes out: both layers at 0 in pesos and in USD
-        order = cls.env["purchase.order"].create(
-            {
-                "partner_id": cls.env["res.partner"].create({"name": "Proveedor"}).id,
-                "order_line": [(0, 0, {"product_id": cls.product.id, "product_qty": 2.0, "price_unit": 0.0})],
-            }
-        )
-        order.button_confirm()
-        order.picking_ids.button_validate()
+        receive_purchase(cls.env, cls.product, 2.0, 0.0, cls.env.company.currency_id)
         set_on_hand(cls.env, cls.product, 1.0)
         cls.layers = cls.env["stock.valuation.layer"].search([("product_id", "=", cls.product.id)])
         cls.env.flush_all()
