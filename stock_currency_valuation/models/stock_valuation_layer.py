@@ -1,4 +1,5 @@
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError
 from odoo.tools.float_utils import float_is_zero
 
 
@@ -90,6 +91,10 @@ class StockValuationLayer(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        if self.env.context.get("cost_change_without_currency"):
+            for vals in vals_list:
+                if not vals.get("stock_move_id"):
+                    vals["bypass_currency_valuation"] = True
         res = super().create(vals_list)
         res._update_currency_standard_price()
         return res
@@ -127,3 +132,72 @@ class StockValuationLayer(models.Model):
                 product.sudo().with_context(disable_auto_svl=True).standard_price_in_currency += (
                     layer_id.value_in_currency / product.quantity_svl
                 )
+
+    def _change_standard_price_in_currency_accounting_entries(self, old_costs):
+        """Journal entry of a cost changed in the valuation currency: 0 in company currency.
+
+        Same accounts and journal as `_change_standart_price_accounting_entries` uses for a
+        cost changed in company currency.
+        """
+        move_vals_list = []
+        for layer in self:
+            product = layer.product_id
+            if product.valuation != "real_time":
+                continue
+            accounts = product.product_tmpl_id.get_product_accounts()
+            if not accounts.get("expense"):
+                raise UserError(_("You must set a counterpart account on your product category."))
+            if not accounts.get("stock_valuation"):
+                raise UserError(
+                    _(
+                        "You don't have any stock valuation account defined on your product category. You must define one before processing this operation."
+                    )
+                )
+            name = _(
+                "%(user)s changed cost in %(currency)s from %(previous)s to %(new_cost)s - %(product)s",
+                user=self.env.user.name,
+                currency=layer.valuation_currency_id.name,
+                previous=old_costs[product],
+                new_cost=product.standard_price_in_currency,
+                product=product.display_name,
+            )
+            line_vals = {
+                "name": name,
+                "debit": 0.0,
+                "credit": 0.0,
+                "currency_id": layer.valuation_currency_id.id,
+                "product_id": product.id,
+                "quantity": 0,
+                "tax_ids": [],
+            }
+            move_vals_list.append(
+                {
+                    "journal_id": accounts["stock_journal"].id,
+                    "company_id": layer.company_id.id,
+                    "ref": product.default_code,
+                    "stock_valuation_layer_ids": [(6, None, [layer.id])],
+                    "move_type": "entry",
+                    "line_ids": [
+                        (
+                            0,
+                            0,
+                            dict(
+                                line_vals,
+                                account_id=accounts["stock_valuation"].id,
+                                amount_currency=layer.value_in_currency,
+                            ),
+                        ),
+                        (
+                            0,
+                            0,
+                            dict(
+                                line_vals,
+                                account_id=accounts["expense"].id,
+                                amount_currency=-layer.value_in_currency,
+                            ),
+                        ),
+                    ],
+                }
+            )
+        moves = self.env["account.move"].sudo().create(move_vals_list)
+        moves._post()
