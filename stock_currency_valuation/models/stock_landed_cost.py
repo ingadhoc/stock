@@ -47,22 +47,12 @@ class StockLandedCost(models.Model):
         rate of this landed cost instead would value the receipt again at another rate.
         """
         lines = super().get_valuation_lines()
-        # Same split as ``_compute_amounts_in_currency``, so the original and the new value of
-        # a line are always in the same currency.
-        if not self.valuation_currency_id or self.valuation_currency_id == self.currency_id:
-            for vals in lines:
-                vals["former_cost_in_currency"] = vals["former_cost"]
-            return lines
-        rate = self._get_currency_rate()
-        rounding = self.valuation_currency_id.rounding
+        # Each line is in its product's own currency (see the line's valuation_currency_id), so
+        # the move's value in currency is already in it. A product with no secondary currency
+        # holds none, which is the zero the field already has.
         moves = self.env["stock.move"].browse([vals["move_id"] for vals in lines])
         for vals, move in zip(lines, moves, strict=True):
-            if move.with_company(self.company_id).valuation_currency_id == self.valuation_currency_id:
-                vals["former_cost_in_currency"] = move.value_in_currency
-            else:
-                # A product with no secondary currency in a receipt valued in one: the move
-                # holds no value in that currency, so convert as the additional cost.
-                vals["former_cost_in_currency"] = float_round(vals["former_cost"] * rate, precision_rounding=rounding)
+            vals["former_cost_in_currency"] = move.value_in_currency
         return lines
 
     def _get_currency_rate(self):
@@ -90,9 +80,11 @@ class StockLandedCost(models.Model):
 class StockValuationAdjustmentLines(models.Model):
     _inherit = "stock.valuation.adjustment.lines"
 
+    # The product's own currency, not the landed cost's: a landed cost also reaches products
+    # valued in no secondary currency, or in another one.
     valuation_currency_id = fields.Many2one(
         "res.currency",
-        related="cost_id.valuation_currency_id",
+        compute="_compute_valuation_currency_id",
         store=True,
     )
     # Not computed: set by ``stock.landed.cost.get_valuation_lines`` from the move, like the
@@ -115,9 +107,25 @@ class StockValuationAdjustmentLines(models.Model):
         store=True,
     )
 
+    @api.depends("product_id", "cost_id.company_id")
+    def _compute_valuation_currency_id(self):
+        for line in self:
+            line.valuation_currency_id = line.product_id.with_company(line.cost_id.company_id).valuation_currency_id
+
     def _get_currency_rate(self):
+        """The rate of the landed cost when the line is in its currency. A line in another
+        currency takes the rate of that currency at the landed cost date, since the manual
+        rate of the landed cost is for its own currency only."""
         self.ensure_one()
-        return self.cost_id._get_currency_rate()
+        cost = self.cost_id
+        if self.valuation_currency_id == cost.valuation_currency_id:
+            return cost._get_currency_rate()
+        return cost.currency_id._get_conversion_rate(
+            from_currency=cost.currency_id,
+            to_currency=self.valuation_currency_id,
+            company=cost.company_id,
+            date=cost.date or fields.Date.context_today(self),
+        )
 
     @api.depends(
         "former_cost_in_currency",
@@ -131,7 +139,11 @@ class StockValuationAdjustmentLines(models.Model):
         """Only the additional cost is converted, with the rate of the landed cost: the
         original value is the move's own (see ``get_valuation_lines``)."""
         for line in self:
-            if not line.valuation_currency_id or line.valuation_currency_id == line.currency_id:
+            if not line.valuation_currency_id:
+                line.additional_landed_cost_in_currency = 0
+                line.final_cost_in_currency = 0
+                continue
+            if line.valuation_currency_id == line.currency_id:
                 line.additional_landed_cost_in_currency = line.additional_landed_cost
                 line.final_cost_in_currency = line.final_cost
                 continue
