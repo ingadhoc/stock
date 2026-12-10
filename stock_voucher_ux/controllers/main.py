@@ -3,60 +3,19 @@ import json
 import re
 import urllib.parse
 
+import werkzeug
+from odoo import http
 from odoo.addons.web.controllers import report
+from odoo.exceptions import UserError
 from odoo.http import request, route
+from odoo.tools import html_escape
 from PyPDF2 import PdfFileReader
 
 
 class ReportController(report.ReportController):
     def _count_pages_with_products(self, pdf_reader, picking_id):
-        """
-        Cuenta las páginas que realmente contienen productos
-        analizando el contenido de texto de cada página.
-        Usa identificadores de producto (código interno, código de barras)
-        para la detección, de forma independiente del idioma.
-        """
         picking = request.env["stock.picking"].browse(picking_id)
-        move_lines = picking.move_line_ids
-
-        # Si no hay move_lines, usar move_ids como fallback
-        if not move_lines:
-            move_lines = picking.move_ids
-
-        # Recopilar identificadores de producto
-        product_identifiers = set()
-        for line in move_lines:
-            product = getattr(line, "product_id", None)
-            if product:
-                if product.default_code:
-                    product_identifiers.add(product.default_code.lower().strip())
-                if product.barcode:
-                    product_identifiers.add(product.barcode.lower().strip())
-
-        pages_with_products = 0
-
-        for page_num in range(len(pdf_reader.pages)):
-            try:
-                page = pdf_reader.pages[page_num]
-                text = page.extract_text()
-                if not text:
-                    continue
-                text_lower = text.lower()
-                if product_identifiers and any(pid in text_lower for pid in product_identifiers):
-                    has_products = True
-                else:
-                    # Fallback: patrón numérico genérico (independiente del idioma)
-                    has_products = bool(re.search(r"\b\d+[.,]\d+\b", text_lower))
-
-                if has_products:
-                    pages_with_products += 1
-
-            except Exception:
-                # Si hay error extrayendo texto, asumimos que tiene productos
-                pages_with_products += 1
-
-        # Asegurar que al menos hay 1 página con productos
-        return max(1, pages_with_products)
+        return request.env["ir.actions.report"]._count_pages_with_products(pdf_reader, picking)
 
     @route()
     def report_download(self, data, context=None, token=None, **kwargs):
@@ -114,53 +73,48 @@ class ReportController(report.ReportController):
             # do_print_and_assign), assign them post-render based on actual page count.
             # Note: in this path the first PDF won't show the numbers; use
             # do_print_and_assign to guarantee numbers on the first print.
-            match = re.search(r"(\d+)$", json.loads(data)[0])
+            # The URL ends with the report and every id in it: ``.../<report_name>/12,13,14``.
+            match = re.search(r"/([\w.]+)/(\d+(?:,\d+)*)$", url)
             if match:
-                picking_id = int(match.group(1))
-                picking = request.env["stock.picking"].browse(picking_id)
-                book_id = picking.book_id
-                if book_id and book_id.autoprinted == False and picking_id:
-                    if not picking.voucher_ids and book_id:
-                        try:
-                            pdf_response = response.response[0]
-                            reader = PdfFileReader(io.BytesIO(pdf_response))
-
-                            copies_result = request.env["ir.actions.report"].search_read(
-                                [("report_name", "=", "stock.report_deliveryslip")], ["l10n_ar_copies"], limit=1
+                report_name = match.group(1)
+                pickings = request.env["stock.picking"].browse([int(pid) for pid in match.group(2).split(",")])
+                to_number = pickings.filtered(lambda p: p.book_id and p._can_assign_numbers())
+                preprinted = to_number.filtered(lambda p: not p.book_id.autoprinted)
+                if preprinted and pickings - preprinted:
+                    # Every transfer takes a pre-printed sheet, numbered or not: the next ones would shift.
+                    self._raise_report_error(
+                        UserError(
+                            request.env._(
+                                "This PDF mixes transfers that get a pre-printed delivery slip number with "
+                                "others that do not get one. Print these separately: %(names)s",
+                                names=", ".join((pickings - preprinted).mapped("name")),
                             )
-                            copies = copies_result[0]["l10n_ar_copies"] if copies_result else None
-
-                            if copies == "triplicado":
-                                total_pages = int(len(reader.pages) / 3)
-                            elif copies == "duplicado":
-                                total_pages = int(len(reader.pages) / 2)
-                            else:
-                                total_pages = len(reader.pages)
-
-                            number_pages = self._count_pages_with_products(reader, picking_id)
-                            number_pages = min(number_pages, total_pages)
-                        except Exception:
-                            number_pages = 1
-
-                        picking.assign_numbers(number_pages, book_id)
-                        picking.env.flush_all()
-                        # Re-render so the assigned numbers appear on the first PDF.
-                        try:
-                            response = super().report_download(data, context=context, token=token, **kwargs)
-                        except Exception:
-                            pass
-
-                elif book_id and picking_id:
-                    # Autoimpreso impreso por fuera de ``do_print_voucher`` (menú
-                    # nativo). Sin validar no numera, y ahí el PDF de la vista
-                    # previa ya está bien: sólo se re-renderiza si numeró.
-                    if not picking.voucher_ids and book_id:
-                        picking.assign_numbers(1, book_id)
-                        picking.env.flush_all()
-                        if picking.voucher_ids:
-                            try:
-                                response = super().report_download(data, context=context, token=token, **kwargs)
-                            except Exception:
-                                pass
+                        )
+                    )
+                # Preimpreso: uno por hoja real de SU remito. Se cuentan todas antes de numerar:
+                # tomar el número bloquea la secuencia hasta el fin del request.
+                pdf_content = response.response[0] if len(pickings) == 1 else None
+                Report = request.env["ir.actions.report"].with_context(**json.loads(context or "{}"))
+                pages = Report._get_deliveryslip_pages(report_name, preprinted, pdf_content)
+                # En el orden del PDF, que es el orden de las hojas del talonario.
+                for picking in to_number:
+                    picking.assign_numbers(pages.get(picking.id, 1), picking.book_id)
+                numbered = bool(to_number.voucher_ids)
+                if numbered:
+                    request.env.flush_all()
+                    # Re-render so the assigned numbers appear on the first PDF.
+                    try:
+                        response = super().report_download(data, context=context, token=token, **kwargs)
+                    except Exception:
+                        pass
 
         return response
+
+    def _raise_report_error(self, error):
+        # Same answer as report_download for its own errors, so the client shows the message.
+        res = request.make_response(
+            html_escape(
+                json.dumps({"code": 200, "message": "Odoo Server Error", "data": http.serialize_exception(error)})
+            )
+        )
+        raise werkzeug.exceptions.InternalServerError(response=res) from error
