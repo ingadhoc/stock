@@ -40,19 +40,21 @@ class StockPicking(models.Model):
             self.book_id = self.book_id.id
         return super(StockPicking, self).do_print_voucher()
 
-    def assign_numbers(self, estimated_number_of_pages, book):
-        # Único punto por el que pasan todos los caminos de numeración.
+    def _can_assign_numbers(self):
+        self.ensure_one()
         # Un remito ya asignado no se renumera: para eso está "Limpiar remitos".
         if self.voucher_ids:
-            return
+            return False
         # Sólo se numera un traslado despachado: imprimir antes es vista previa.
         # El tipo que exige el remito para validar, o que lo permite expresamente,
         # numera antes.
-        if (
-            self.state != "done"
-            and not self.voucher_required
-            and not self.picking_type_id.allow_voucher_before_validation
-        ):
+        return bool(
+            self.state == "done" or self.voucher_required or self.picking_type_id.allow_voucher_before_validation
+        )
+
+    def assign_numbers(self, estimated_number_of_pages, book):
+        # Único punto por el que pasan todos los caminos de numeración.
+        if not self._can_assign_numbers():
             return
         self._check_voucher_cai_range(book, estimated_number_of_pages)
         return super().assign_numbers(estimated_number_of_pages, book)
