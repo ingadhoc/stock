@@ -114,53 +114,51 @@ class ReportController(report.ReportController):
             # do_print_and_assign), assign them post-render based on actual page count.
             # Note: in this path the first PDF won't show the numbers; use
             # do_print_and_assign to guarantee numbers on the first print.
-            match = re.search(r"(\d+)$", json.loads(data)[0])
+            # The URL ends with the report and every id in it: ``.../<report_name>/12,13,14``.
+            match = re.search(r"/([\w.]+)/(\d+(?:,\d+)*)$", url)
             if match:
-                picking_id = int(match.group(1))
-                picking = request.env["stock.picking"].browse(picking_id)
-                book_id = picking.book_id
-                if book_id and book_id.autoprinted == False and picking_id:
-                    if not picking.voucher_ids and book_id:
-                        try:
-                            pdf_response = response.response[0]
-                            reader = PdfFileReader(io.BytesIO(pdf_response))
-
-                            copies_result = request.env["ir.actions.report"].search_read(
-                                [("report_name", "=", "stock.report_deliveryslip")], ["l10n_ar_copies"], limit=1
-                            )
-                            copies = copies_result[0]["l10n_ar_copies"] if copies_result else None
-
-                            if copies == "triplicado":
-                                total_pages = int(len(reader.pages) / 3)
-                            elif copies == "duplicado":
-                                total_pages = int(len(reader.pages) / 2)
-                            else:
-                                total_pages = len(reader.pages)
-
-                            number_pages = self._count_pages_with_products(reader, picking_id)
-                            number_pages = min(number_pages, total_pages)
-                        except Exception:
-                            number_pages = 1
-
-                        picking.assign_numbers(number_pages, book_id)
-                        picking.env.flush_all()
-                        # Re-render so the assigned numbers appear on the first PDF.
-                        try:
-                            response = super().report_download(data, context=context, token=token, **kwargs)
-                        except Exception:
-                            pass
-
-                elif book_id and picking_id:
-                    # Autoimpreso impreso por fuera de ``do_print_voucher`` (menú
-                    # nativo). Sin validar no numera, y ahí el PDF de la vista
-                    # previa ya está bien: sólo se re-renderiza si numeró.
-                    if not picking.voucher_ids and book_id:
-                        picking.assign_numbers(1, book_id)
-                        picking.env.flush_all()
-                        if picking.voucher_ids:
-                            try:
-                                response = super().report_download(data, context=context, token=token, **kwargs)
-                            except Exception:
-                                pass
+                report_name = match.group(1)
+                pickings = request.env["stock.picking"].browse([int(pid) for pid in match.group(2).split(",")])
+                to_number = pickings.filtered(lambda p: p.book_id and p._can_assign_numbers())
+                # Preimpreso: uno por hoja real de SU remito. Con varias entregas en el
+                # PDF, cada una se renderiza sola. Se cuentan todas antes de numerar:
+                # tomar el número bloquea la secuencia hasta el fin del request.
+                pdf_content = response.response[0] if len(pickings) == 1 else None
+                pages = {
+                    picking.id: self._get_deliveryslip_pages(picking, report_name, pdf_content)
+                    for picking in to_number
+                    if not picking.book_id.autoprinted
+                }
+                # En el orden del PDF, que es el orden de las hojas del talonario.
+                for picking in to_number:
+                    picking.assign_numbers(pages.get(picking.id, 1), picking.book_id)
+                numbered = bool(to_number.voucher_ids)
+                if numbered:
+                    request.env.flush_all()
+                    # Re-render so the assigned numbers appear on the first PDF.
+                    try:
+                        response = super().report_download(data, context=context, token=token, **kwargs)
+                    except Exception:
+                        pass
 
         return response
+
+    def _get_deliveryslip_pages(self, picking, report_name, pdf_content=None):
+        """Hojas con productos del remito de ``picking``, sin contar las copias."""
+        try:
+            if pdf_content is None:
+                pdf_content = request.env["ir.actions.report"]._render_qweb_pdf(report_name, picking.ids)[0]
+            reader = PdfFileReader(io.BytesIO(pdf_content))
+            copies_result = request.env["ir.actions.report"].search_read(
+                [("report_name", "=", report_name)], ["l10n_ar_copies"], limit=1
+            )
+            copies = copies_result[0]["l10n_ar_copies"] if copies_result else None
+            if copies == "triplicado":
+                total_pages = int(len(reader.pages) / 3)
+            elif copies == "duplicado":
+                total_pages = int(len(reader.pages) / 2)
+            else:
+                total_pages = len(reader.pages)
+            return min(self._count_pages_with_products(reader, picking.id), total_pages)
+        except Exception:
+            return 1
