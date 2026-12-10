@@ -52,6 +52,16 @@ class productProduct(models.Model):
             )
         price_digits = self.env["decimal.precision"].precision_get("Product Price")
         company = self.env.company
+        layers_value = {
+            product.id: value
+            for product, value in self.env["stock.valuation.layer"]
+            .sudo()
+            ._read_group(
+                [("product_id", "in", products.ids), ("company_id", "=", company.id)],
+                ["product_id"],
+                ["value_in_currency:sum"],
+            )
+        }
         layer_vals_list = []
         for product in products:
             old_cost = old_costs[product]
@@ -62,12 +72,7 @@ class productProduct(models.Model):
             if float_compare(quantity_svl, 0.0, precision_rounding=product.uom_id.rounding) <= 0:
                 continue
             currency = product.valuation_currency_id
-            layers = (
-                self.env["stock.valuation.layer"]
-                .sudo()
-                .search([("product_id", "=", product.id), ("company_id", "=", company.id)])
-            )
-            value_in_currency = currency.round(new_cost * quantity_svl - sum(layers.mapped("value_in_currency")))
+            value_in_currency = currency.round(new_cost * quantity_svl - layers_value.get(product.id, 0.0))
             if currency.is_zero(value_in_currency):
                 continue
             layer_vals_list.append(
