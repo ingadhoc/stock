@@ -139,6 +139,9 @@ class StockValuationLayerRevaluation(models.TransientModel):
                 "lot_id": self.lot_id.id,
                 "quantity": 0,
             }
+            # A zero value is not "to compute": the layer must match what was added to the USD cost
+            if not self.added_value_in_currency:
+                revaluation_svl_vals["bypass_currency_valuation"] = True
 
             qty_by_lots = defaultdict(float)
 
