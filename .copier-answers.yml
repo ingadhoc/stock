@@ -1,10 +1,13 @@
 # Do NOT update manually; changes here will be overwritten by Copier
-_commit: efa8eda
+_commit: 9029b15
 _src_path: https://github.com/ingadhoc/addons-repo-template.git
 description: ADHOC Odoo Stock & Warehouse Management Addons
+gitignore_extra: []
 is_private: false
 name: ADHOC stock
 odoo_version: 20.0
+pre_commit: true
 pre_commit_ignore: []
+repo_type: odoo
 slug: ''
 
