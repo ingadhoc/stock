@@ -61,8 +61,7 @@ class TestLandedCostCurrency(TestStockCurrencyValuationCommon):
 
     def test_lc_product_without_secondary_currency(self):
         """A product with no secondary currency in a receipt valued in one: its line in the
-        "Valuation Adjustments" table is converted at the rate of the landed cost, so the
-        original and the new value are in the same currency."""
+        "Valuation Adjustments" table shows no value in currency, as the product has none."""
         category = self.env["product.category"].create(
             {
                 "name": "Avco real_time without SCV",
@@ -105,10 +104,11 @@ class TestLandedCostCurrency(TestStockCurrencyValuationCommon):
         line_q = lc.valuation_adjustment_lines.filtered(lambda line: line.product_id == product_q)
         self.assertAlmostEqual(line_p.former_cost_in_currency, 10.00, places=2)
         self.assertAlmostEqual(line_p.final_cost_in_currency, 10.17, places=2)
-        # Q: 10000 + 200 in company currency, at the rate of the landed cost (1200).
-        self.assertAlmostEqual(line_q.former_cost_in_currency, 8.33, places=2)
-        self.assertAlmostEqual(line_q.additional_landed_cost_in_currency, 0.17, places=2)
-        self.assertAlmostEqual(line_q.final_cost_in_currency, 8.50, places=2)
+        self.assertFalse(line_q.valuation_currency_id)
+        self.assertFalse(line_q.former_cost_in_currency)
+        self.assertFalse(line_q.additional_landed_cost_in_currency)
+        self.assertFalse(line_q.final_cost_in_currency)
+        self.assertEqual(line_p.valuation_currency_id, self.secondary_currency)
 
     def test_lc_with_rate_equal_to_picking(self):
         """Caso de control: si se setea la misma cotización en el LC que en el picking,
