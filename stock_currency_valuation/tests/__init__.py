@@ -16,3 +16,8 @@ from . import test_fifo_value_in_currency
 from . import test_wizard_amount_currency
 from . import test_closing_amount_currency
 from . import test_inert_without_valuation_currency
+from . import test_correction_in_currency
+from . import test_purchase_value_in_currency
+from . import test_entry_amount_currency
+from . import test_price_difference_in_currency
+from . import test_accrual_amount_currency

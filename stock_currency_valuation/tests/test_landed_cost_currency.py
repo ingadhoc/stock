@@ -33,83 +33,6 @@ class TestLandedCostCurrency(TestStockCurrencyValuationCommon):
         self.assertAlmostEqual(product.total_value_in_currency, 10.17, places=2)
         self.assertAlmostEqual(product.standard_price_in_currency, 1.02, places=2)
 
-    def test_lc_original_value_in_currency_is_the_move_value(self):
-        """The "Valuation Adjustments" table shows, in currency, the value the move had:
-        the receipt at its own rate, not the receipt converted again at the rate of the
-        landed cost. A second landed cost starts from the value left by the first one.
-        """
-        picking, move = self._purchase_receipt(
-            qty=10, price_unit=1000, inverse_rate=self.INVERSE_D1, date_str=self.DAY_1
-        )
-        lc_1 = self._landed_cost(picking=picking, amount=200, inverse_rate=self.INVERSE_D2, date_str=self.DAY_2)
-        line_1 = lc_1.valuation_adjustment_lines
-        self.assertAlmostEqual(line_1.former_cost_in_currency, 10.00, places=2)
-        self.assertAlmostEqual(line_1.additional_landed_cost_in_currency, 0.17, places=2)
-        self.assertAlmostEqual(line_1.final_cost_in_currency, 10.17, places=2)
-        self.assertAlmostEqual(line_1.final_cost_in_currency, move.value_in_currency, places=2)
-
-        lc_2 = self._landed_cost(picking=picking, amount=300, inverse_rate=self.INVERSE_D3, date_str=self.DAY_3)
-        line_2 = lc_2.valuation_adjustment_lines
-        self.assertAlmostEqual(line_2.former_cost_in_currency, 10.17, places=2)
-        self.assertAlmostEqual(line_2.additional_landed_cost_in_currency, 0.20, places=2)
-        self.assertAlmostEqual(line_2.final_cost_in_currency, 10.37, places=2)
-        self.assertAlmostEqual(line_2.final_cost_in_currency, move.value_in_currency, places=2)
-
-        # Validating the second one does not rewrite the table of the first.
-        self.assertAlmostEqual(line_1.former_cost_in_currency, 10.00, places=2)
-        self.assertAlmostEqual(line_1.final_cost_in_currency, 10.17, places=2)
-
-    def test_lc_product_without_secondary_currency(self):
-        """A product with no secondary currency in a receipt valued in one: its line in the
-        "Valuation Adjustments" table is converted at the rate of the landed cost, so the
-        original and the new value are in the same currency."""
-        category = self.env["product.category"].create(
-            {
-                "name": "Avco real_time without SCV",
-                "property_cost_method": "average",
-                "property_valuation": "real_time",
-            }
-        )
-        product_q = self.env["product.product"].create(
-            {"name": "Producto Q", "is_storable": True, "categ_id": category.id, "uom_id": self.uom_unit.id}
-        )
-        with freeze_time(self.DAY_1):
-            order = self.env["purchase.order"].create(
-                {
-                    "partner_id": self.vendor.id,
-                    "order_line": [
-                        Command.create(
-                            {
-                                "product_id": product.id,
-                                "product_qty": 10,
-                                "price_unit": 1000,
-                                "product_uom_id": self.uom_unit.id,
-                                "date_planned": self.DAY_1,
-                            }
-                        )
-                        for product in (self.product, product_q)
-                    ],
-                }
-            )
-            order.button_confirm()
-            picking = order.picking_ids
-            self.assertEqual(picking.valuation_currency_id, self.secondary_currency)
-            picking.inverse_currency_rate = self.INVERSE_D1
-            for move in picking.move_ids:
-                move.quantity = 10
-                move.picked = True
-            picking.button_validate()
-
-        lc = self._landed_cost(picking=picking, amount=400, inverse_rate=self.INVERSE_D2, date_str=self.DAY_2)
-        line_p = lc.valuation_adjustment_lines.filtered(lambda line: line.product_id == self.product)
-        line_q = lc.valuation_adjustment_lines.filtered(lambda line: line.product_id == product_q)
-        self.assertAlmostEqual(line_p.former_cost_in_currency, 10.00, places=2)
-        self.assertAlmostEqual(line_p.final_cost_in_currency, 10.17, places=2)
-        # Q: 10000 + 200 in company currency, at the rate of the landed cost (1200).
-        self.assertAlmostEqual(line_q.former_cost_in_currency, 8.33, places=2)
-        self.assertAlmostEqual(line_q.additional_landed_cost_in_currency, 0.17, places=2)
-        self.assertAlmostEqual(line_q.final_cost_in_currency, 8.50, places=2)
-
     def test_lc_with_rate_equal_to_picking(self):
         """Caso de control: si se setea la misma cotización en el LC que en el picking,
         no hay disparidad y el resultado es consistente (10.00 + 0.20 = 10.20).
@@ -191,17 +114,75 @@ class TestLandedCostCurrency(TestStockCurrencyValuationCommon):
         self.assertAlmostEqual(avg_before, 1.00, places=2)
 
         delivery, move = self._delivery(qty=4, date_str=self.DAY_1)
-        expected_value_in_currency = 4 * avg_before
-        self.assertAlmostEqual(move.value, 4000, places=2)
+        expected_value_in_currency = -4 * avg_before
+        self.assertAlmostEqual(move.value, -4000, places=2)
         self.assertAlmostEqual(move.value_in_currency, expected_value_in_currency, places=2)
 
         # LC de 200 ARS sobre el picking de la entrega (rate Día 1 -> 0.20 USD si se sumara).
         self._landed_cost(picking=delivery, amount=200, inverse_rate=self.INVERSE_D1, date_str=self.DAY_1)
 
         # move.value en ARS no cambia (paridad con el core) y value_in_currency tampoco.
-        self.assertAlmostEqual(move.value, 4000, places=2)
+        self.assertAlmostEqual(move.value, -4000, places=2)
         self.assertAlmostEqual(move.value_in_currency, expected_value_in_currency, places=2)
 
         product = self._product()
-        self.assertAlmostEqual(product.total_value_in_currency, 10.00 - expected_value_in_currency, places=2)
+        self.assertAlmostEqual(product.total_value_in_currency, 10.00 + expected_value_in_currency, places=2)
         self.assertAlmostEqual(product.standard_price_in_currency, avg_before, places=2)
+
+    def test_lc_original_value_in_currency_is_the_move_value(self):
+        """The "Valuation Adjustments" table shows, in currency, the value the move had:
+        the receipt at its own rate, not the receipt converted again at the rate of the
+        landed cost. A second landed cost starts from the value left by the first one
+        (ticket 132361, ingadhoc/stock#1147).
+        """
+        picking, move = self._purchase_receipt(
+            qty=10, price_unit=1000, inverse_rate=self.INVERSE_D1, date_str=self.DAY_1
+        )
+        lc_1 = self._landed_cost(picking=picking, amount=200, inverse_rate=self.INVERSE_D2, date_str=self.DAY_2)
+        line_1 = lc_1.valuation_adjustment_lines
+        self.assertAlmostEqual(line_1.former_cost_in_currency, 10.00, places=2)
+        self.assertAlmostEqual(line_1.additional_landed_cost_in_currency, 0.17, places=2)
+        self.assertAlmostEqual(line_1.final_cost_in_currency, 10.17, places=2)
+        self.assertAlmostEqual(line_1.final_cost_in_currency, move.value_in_currency, places=2)
+
+        lc_2 = self._landed_cost(picking=picking, amount=300, inverse_rate=self.INVERSE_D3, date_str=self.DAY_3)
+        line_2 = lc_2.valuation_adjustment_lines
+        self.assertAlmostEqual(line_2.former_cost_in_currency, 10.17, places=2)
+        self.assertAlmostEqual(line_2.additional_landed_cost_in_currency, 0.20, places=2)
+        self.assertAlmostEqual(line_2.final_cost_in_currency, 10.37, places=2)
+        self.assertAlmostEqual(line_2.final_cost_in_currency, move.value_in_currency, places=2)
+
+        # Validating the second one does not rewrite the table of the first.
+        self.assertAlmostEqual(line_1.former_cost_in_currency, 10.00, places=2)
+        self.assertAlmostEqual(line_1.final_cost_in_currency, 10.17, places=2)
+
+    def test_lines_of_products_in_no_currency_show_none(self):
+        """A landed cost over a product valued in no currency: its line has no amounts in
+        currency, and the other line keeps its own (ingadhoc/stock#1087)."""
+        picking, _move = self._purchase_receipt(10, 1000.0, self.INVERSE_D1, self.DAY_1)
+        plain_category = self.env["product.category"].create(
+            {
+                "name": "Plain, no valuation currency",
+                "property_cost_method": "average",
+                "property_valuation": "real_time",
+            }
+        )
+        plain = self.env["product.product"].create(
+            {"name": "Producto N", "is_storable": True, "categ_id": plain_category.id, "uom_id": self.uom_unit.id}
+        )
+        product = self.product
+        self.product = plain
+        plain_picking, _plain_move = self._purchase_receipt(10, 1000.0, 0, self.DAY_1)
+        self.product = product
+
+        lc = self._landed_cost(
+            picking=picking | plain_picking, amount=1200, inverse_rate=self.INVERSE_D2, date_str=self.DAY_2
+        )
+
+        plain_line = lc.valuation_adjustment_lines.filtered(lambda line: line.product_id == plain)
+        self.assertFalse(plain_line.valuation_currency_id)
+        self.assertFalse(plain_line.former_cost_in_currency)
+        self.assertFalse(plain_line.final_cost_in_currency)
+        line = lc.valuation_adjustment_lines - plain_line
+        self.assertEqual(line.valuation_currency_id, self.secondary_currency)
+        self._assert_almost(line.former_cost_in_currency, 10.0)
