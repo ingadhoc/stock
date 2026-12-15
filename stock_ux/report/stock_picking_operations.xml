@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <template id="report_picking_ux" inherit_id="stock.report_picking">
-        <xpath expr="//table//tbody//tr//td[1]" position="replace">
-            <td>
-                <span t-if="env['ir.config_parameter'].sudo().get_param('stock_ux.delivery_slip_use_origin', 'False') == 'True'" t-field="move.origin_description"></span>
-                <span t-else="" t-field="move.product_id.display_name"></span><br/>
-                <span t-if="move.product_id.description_picking" t-field="move.product_id.description_picking"></span>
-            </td>
+        <xpath expr="//t[@t-as='move']" position="before">
+            <t t-set="use_origin_description" t-value="env['ir.config_parameter'].sudo().get_param('stock_ux.delivery_slip_use_origin', 'False') == 'True'"/>
+        </xpath>
+        <xpath expr="//span[@t-field='move.product_id.display_name']" position="replace">
+            <span t-if="use_origin_description" t-field="move.origin_description"></span>
+            <span t-else="" t-field="move.product_id.display_name"></span>
+        </xpath>
+        <!-- do not repeat the move description when it is already printed as the origin description -->
+        <xpath expr="//span[span[@t-out='move.description_picking']]" position="attributes">
+            <attribute name="t-if" add="(not use_origin_description or move.description_picking != move.origin_description)" separator=" and "/>
         </xpath>
     </template>
     <!-- v19 splits every tracked move into a sub-row; keep it only for moves with several move lines -->
