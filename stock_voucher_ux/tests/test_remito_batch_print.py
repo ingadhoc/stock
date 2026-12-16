@@ -42,62 +42,81 @@ class TestRemitoBatchPrint(HttpCase):
                 "auto_print_delivery_slip": False,
             }
         )
-        product = cls.env["product.product"].create({"name": "Producto remito batch", "type": "consu"})
-        src = cls.env.ref("stock.stock_location_stock")
-        dest = cls.env.ref("stock.stock_location_customers")
-        cls.pickings = cls.env["stock.picking"].create(
+        products = cls.env["product.product"].create(
             [
-                {
-                    "picking_type_id": picking_type.id,
-                    "location_id": src.id,
-                    "location_dest_id": dest.id,
-                    "book_id": cls.book.id,
-                    "move_ids": [
-                        (
-                            0,
-                            0,
-                            {
-                                "name": product.name,
-                                "product_id": product.id,
-                                "product_uom_qty": 1.0,
-                                "product_uom": product.uom_id.id,
-                                "location_id": src.id,
-                                "location_dest_id": dest.id,
-                            },
-                        )
-                    ],
-                }
-                for _index in range(4)
+                {"name": "Producto remito batch %s" % i, "default_code": "RBT%03d" % i, "type": "consu"}
+                for i in range(60)
             ]
         )
+        src = cls.env.ref("stock.stock_location_stock")
+        dest = cls.env.ref("stock.stock_location_customers")
+
+        def picking_vals(lines):
+            return {
+                "picking_type_id": picking_type.id,
+                "location_id": src.id,
+                "location_dest_id": dest.id,
+                "book_id": cls.book.id,
+                "move_ids": [
+                    (
+                        0,
+                        0,
+                        {
+                            "name": product.name,
+                            "product_id": product.id,
+                            "product_uom_qty": 1.0,
+                            "product_uom": product.uom_id.id,
+                            "location_id": src.id,
+                            "location_dest_id": dest.id,
+                        },
+                    )
+                    for product in products[:lines]
+                ],
+            }
+
+        # La segunda ocupa más de una hoja: es la que cuenta el render por entrega.
+        cls.pickings = cls.env["stock.picking"].create([picking_vals(n) for n in (1, 60, 1, 1)])
         cls.pickings.action_confirm()
         cls.pickings.move_ids.quantity = 1.0
         # La última queda sin validar: imprimirla es vista previa y no numera.
         cls.pending = cls.pickings[-1]
         cls.pickings -= cls.pending
         cls.pickings.with_context(skip_sms=True).button_validate()
+        cls.long_picking = cls.pickings[1]
 
-    def test_one_report_numbers_every_picking(self):
-        self.assertTrue(all(p.state == "done" for p in self.pickings))
-        self.assertFalse(self.pickings.voucher_ids)
+    def _download(self, pickings):
         self.authenticate("admin", "admin")
-        # Orden distinto al de creación: los números siguen el orden del PDF.
-        ordered = self.pickings[::-1] | self.pending
-        url = "/report/pdf/stock.report_deliveryslip/%s" % ",".join(map(str, ordered.ids))
-        response = self.url_open(
+        url = "/report/pdf/stock.report_deliveryslip/%s" % ",".join(map(str, pickings.ids))
+        return self.url_open(
             "/report/download",
             data={
                 "data": json.dumps([url, "qweb-pdf"]),
-                "context": json.dumps({}),
+                # En tests el reporte sale en HTML: sin esto no hay hojas para contar.
+                "context": json.dumps({"force_report_rendering": True}),
                 "token": "dummy",
                 "csrf_token": http.Request.csrf_token(self),
             },
         )
+
+    def test_one_report_numbers_every_picking(self):
+        self.assertTrue(all(p.state == "done" for p in self.pickings))
+        self.assertFalse(self.pickings.voucher_ids)
+        # Orden distinto al de creación: los números siguen el orden del PDF.
+        ordered = self.pickings[::-1]
+        response = self._download(ordered)
         self.assertEqual(response.status_code, 200)
         ordered.invalidate_recordset(["voucher_ids"])
         for picking in self.pickings:
             self.assertTrue(picking.voucher_ids, "%s quedó sin número de remito" % picking.name)
-        self.assertFalse(self.pending.voucher_ids, "Una entrega sin validar no consume número.")
-        numbers = [p.voucher_ids[:1].name for p in self.pickings[::-1]]
-        self.assertEqual(len(set(numbers)), len(numbers), "Dos entregas no pueden compartir un número.")
+        self.assertGreater(len(self.long_picking.voucher_ids), 1, "Un número por cada hoja de su remito.")
+        numbers = [p.voucher_ids.sorted("name")[:1].name for p in ordered]
+        self.assertEqual(len(set(ordered.voucher_ids.mapped("name"))), len(ordered.voucher_ids))
         self.assertEqual(numbers, sorted(numbers), "Los números siguen el orden de las hojas del PDF.")
+
+    def test_mixed_report_numbers_nothing(self):
+        """Una entrega que no se numera en el medio del PDF correría los números del talonario."""
+        response = self._download(self.pickings[:1] | self.pending | self.pickings[1:])
+        self.assertEqual(response.status_code, 500)
+        self.assertIn(self.pending.name, response.text)
+        self.pickings.invalidate_recordset(["voucher_ids"])
+        self.assertFalse(self.pickings.voucher_ids | self.pending.voucher_ids)

@@ -3,8 +3,12 @@ import json
 import re
 import urllib.parse
 
+import werkzeug
+from odoo import http
 from odoo.addons.web.controllers import report
+from odoo.exceptions import UserError
 from odoo.http import request, route
+from odoo.tools import html_escape
 from PyPDF2 import PdfFileReader
 
 
@@ -120,15 +124,22 @@ class ReportController(report.ReportController):
                 report_name = match.group(1)
                 pickings = request.env["stock.picking"].browse([int(pid) for pid in match.group(2).split(",")])
                 to_number = pickings.filtered(lambda p: p.book_id and p._can_assign_numbers())
-                # Preimpreso: uno por hoja real de SU remito. Con varias entregas en el
-                # PDF, cada una se renderiza sola. Se cuentan todas antes de numerar:
+                preprinted = to_number.filtered(lambda p: not p.book_id.autoprinted)
+                if preprinted and pickings - preprinted:
+                    # Every transfer takes a pre-printed sheet, numbered or not: the next ones would shift.
+                    self._raise_report_error(
+                        UserError(
+                            request.env._(
+                                "This PDF mixes transfers that get a pre-printed delivery slip number with "
+                                "others that do not get one. Print these separately: %(names)s",
+                                names=", ".join((pickings - preprinted).mapped("name")),
+                            )
+                        )
+                    )
+                # Preimpreso: uno por hoja real de SU remito. Se cuentan todas antes de numerar:
                 # tomar el número bloquea la secuencia hasta el fin del request.
                 pdf_content = response.response[0] if len(pickings) == 1 else None
-                pages = {
-                    picking.id: self._get_deliveryslip_pages(picking, report_name, pdf_content)
-                    for picking in to_number
-                    if not picking.book_id.autoprinted
-                }
+                pages = self._get_deliveryslip_pages(preprinted, report_name, context, pdf_content)
                 # En el orden del PDF, que es el orden de las hojas del talonario.
                 for picking in to_number:
                     picking.assign_numbers(pages.get(picking.id, 1), picking.book_id)
@@ -143,22 +154,39 @@ class ReportController(report.ReportController):
 
         return response
 
-    def _get_deliveryslip_pages(self, picking, report_name, pdf_content=None):
-        """Hojas con productos del remito de ``picking``, sin contar las copias."""
-        try:
-            if pdf_content is None:
-                pdf_content = request.env["ir.actions.report"]._render_qweb_pdf(report_name, picking.ids)[0]
-            reader = PdfFileReader(io.BytesIO(pdf_content))
-            copies_result = request.env["ir.actions.report"].search_read(
-                [("report_name", "=", report_name)], ["l10n_ar_copies"], limit=1
+    def _raise_report_error(self, error):
+        # Same answer as report_download for its own errors, so the client shows the message.
+        res = request.make_response(
+            html_escape(
+                json.dumps({"code": 200, "message": "Odoo Server Error", "data": http.serialize_exception(error)})
             )
-            copies = copies_result[0]["l10n_ar_copies"] if copies_result else None
-            if copies == "triplicado":
-                total_pages = int(len(reader.pages) / 3)
-            elif copies == "duplicado":
-                total_pages = int(len(reader.pages) / 2)
-            else:
-                total_pages = len(reader.pages)
-            return min(self._count_pages_with_products(reader, picking.id), total_pages)
-        except Exception:
-            return 1
+        )
+        raise werkzeug.exceptions.InternalServerError(response=res) from error
+
+    def _get_deliveryslip_pages(self, pickings, report_name, context=None, pdf_content=None):
+        """Hojas con productos del remito de cada entrega, sin contar las copias."""
+        if not pickings:
+            return {}
+        Report = request.env["ir.actions.report"].with_context(**json.loads(context or "{}"))
+        if pdf_content is not None:
+            streams = {pickings.id: pdf_content}
+        else:
+            # One render, split by transfer when the core can; else each transfer is rendered alone.
+            streams = {
+                res_id: data["stream"].getvalue()
+                for res_id, data in Report._render_qweb_pdf_prepare_streams(report_name, {}, pickings.ids).items()
+                if res_id and data.get("stream")
+            }
+        copies_result = Report.search_read([("report_name", "=", report_name)], ["l10n_ar_copies"], limit=1)
+        copies = copies_result[0]["l10n_ar_copies"] if copies_result else None
+        divisor = {"triplicado": 3, "duplicado": 2}.get(copies, 1)
+        pages = {}
+        for picking in pickings:
+            try:
+                reader = PdfFileReader(io.BytesIO(streams[picking.id]))
+                pages[picking.id] = min(
+                    self._count_pages_with_products(reader, picking.id), int(len(reader.pages) / divisor)
+                )
+            except Exception:
+                pages[picking.id] = 1
+        return pages
