@@ -9,6 +9,16 @@
             </td>
         </xpath>
     </template>
+    <!-- v19 splits every tracked move into a sub-row; keep it only for moves with several move lines -->
+    <template id="report_picking_single_lot" inherit_id="stock.report_picking">
+        <xpath expr="//t[@t-set='move_has_multiple_lines']" position="attributes">
+            <attribute name="t-value">len(move.move_line_ids) &gt; 1</attribute>
+        </xpath>
+        <xpath expr="//td[@t-if='barcode_col_exists']/span[@t-if='move.product_id and move.product_id.barcode']" position="after">
+            <t t-set="single_line" t-value="move_lines_without_entire_pack[:1] if not move_has_multiple_lines else move_lines_without_entire_pack.browse()"/>
+            <span t-if="single_line.lot_id or single_line.lot_name" class="d-block mt-2" t-out="single_line.lot_id.name or single_line.lot_name" t-options="{'widget': 'barcode', 'humanreadable': 1, 'width': 400, 'height': 100, 'img_style': 'width:100%;height:35px;'}"/>
+        </xpath>
+    </template>
     <!-- v19 dropped the company layout from this report; restore it like the other stock reports -->
     <template id="report_picking_company_layout" inherit_id="stock.report_picking">
         <xpath expr="//div[hasclass('article')]" position="attributes">
