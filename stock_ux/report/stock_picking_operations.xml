@@ -3,9 +3,11 @@
     <template id="report_picking_ux" inherit_id="stock.report_picking">
         <xpath expr="//table//tbody//tr//td[1]" position="replace">
             <td>
-                <span t-if="env['ir.config_parameter'].sudo().get_param('stock_ux.delivery_slip_use_origin', 'False') == 'True'" t-field="move.origin_description"></span>
+                <t t-set="use_origin" t-value="env['ir.config_parameter'].sudo().get_param('stock_ux.delivery_slip_use_origin', 'False') == 'True'"/>
+                <span t-if="use_origin" t-field="move.origin_description"></span>
                 <span t-else="" t-field="move.product_id.display_name"></span><br/>
-                <span t-if="move.product_id.description_picking" t-field="move.product_id.description_picking"></span>
+                <span t-if="move.description_picking and move.description_picking not in (move.product_id.name, move.product_id.display_name, use_origin and move.origin_description)"
+                      t-out="move.description_picking" t-options="{'widget': 'text'}"/>
             </td>
         </xpath>
     </template>
