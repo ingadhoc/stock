@@ -49,6 +49,12 @@ msgid "The voucher number %s exceeds the range specified in the CAI. Please upda
 msgstr "El número de remito %s excede el rango especificado en el CAI. Actualice el rango o utilice otro CAI con un rango diferente."
 
 #. module: stock_voucher_ux
+#. odoo-python
+#: code:addons/stock_voucher_ux/controllers/main.py:0
+msgid "This PDF mixes transfers that get a pre-printed delivery slip number with others that do not get one. Print these separately: %(names)s"
+msgstr "Este PDF mezcla entregas que reciben número de remito preimpreso con otras que no lo reciben. Imprima estas por separado: %(names)s"
+
+#. module: stock_voucher_ux
 #: model:ir.model.fields,help:stock_voucher_ux.field_stock_book__autoprinted
 #: model:ir.model.fields,help:stock_voucher_ux.field_stock_picking__autoprinted
 msgid ""
