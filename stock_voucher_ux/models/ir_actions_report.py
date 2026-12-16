@@ -88,6 +88,10 @@ class IrActionsReport(models.Model):
                 for res_id, data in self._render_qweb_pdf_prepare_streams(report_name, {}, pickings.ids).items()
                 if res_id and data.get("stream")
             }
+            for res_id in set(pickings.ids) - set(streams):
+                data = self._render_qweb_pdf_prepare_streams(report_name, {}, [res_id]).get(res_id) or {}
+                if data.get("stream"):
+                    streams[res_id] = data["stream"].getvalue()
         report = self.search([("report_name", "=", report_name)], limit=1)
         # l10n_ar_copies comes from l10n_ar_ux, which this module does not depend on.
         copies = report.l10n_ar_copies if report and "l10n_ar_copies" in report._fields else None

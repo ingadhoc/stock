@@ -45,7 +45,7 @@ class TestRemitoBatchPrint(HttpCase):
         products = cls.env["product.product"].create(
             [
                 {"name": "Producto remito batch %s" % i, "default_code": "RBT%03d" % i, "type": "consu"}
-                for i in range(60)
+                for i in range(120)
             ]
         )
         src = cls.env.ref("stock.stock_location_stock")
@@ -75,7 +75,7 @@ class TestRemitoBatchPrint(HttpCase):
             }
 
         # La segunda ocupa más de una hoja: es la que cuenta el render por entrega.
-        cls.pickings = cls.env["stock.picking"].create([picking_vals(n) for n in (1, 60, 1, 1)])
+        cls.pickings = cls.env["stock.picking"].create([picking_vals(n) for n in (1, 120, 1, 1)])
         cls.pickings.action_confirm()
         cls.pickings.move_ids.quantity = 1.0
         # La última queda sin validar: imprimirla es vista previa y no numera.
@@ -114,7 +114,8 @@ class TestRemitoBatchPrint(HttpCase):
     def test_mixed_report_numbers_nothing(self):
         """Una entrega que no se numera en el medio del PDF correría los números del talonario."""
         response = self._download(self.pickings[:1] | self.pending | self.pickings[1:])
-        self.assertEqual(response.status_code, 500)
+        # Como el core, el error vuelve en el cuerpo para que el cliente lo muestre.
+        self.assertIn("Odoo Server Error", response.text)
         self.assertIn(self.pending.name, response.text)
         self.pickings.invalidate_recordset(["voucher_ids"])
         self.assertFalse(self.pickings.voucher_ids | self.pending.voucher_ids)
