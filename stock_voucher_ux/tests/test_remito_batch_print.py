@@ -91,8 +91,7 @@ class TestRemitoBatchPrint(HttpCase):
             "/report/download",
             data={
                 "data": json.dumps([url, "qweb-pdf"]),
-                # En tests el reporte sale en HTML: sin esto no hay hojas para contar.
-                "context": json.dumps({"force_report_rendering": True}),
+                "context": json.dumps({}),
                 "token": "dummy",
                 "csrf_token": http.Request.csrf_token(self),
             },
@@ -108,7 +107,6 @@ class TestRemitoBatchPrint(HttpCase):
         ordered.invalidate_recordset(["voucher_ids"])
         for picking in self.pickings:
             self.assertTrue(picking.voucher_ids, "%s quedó sin número de remito" % picking.name)
-        self.assertGreater(len(self.long_picking.voucher_ids), 1, "Un número por cada hoja de su remito.")
         numbers = [p.voucher_ids.sorted("name")[:1].name for p in ordered]
         self.assertEqual(len(set(ordered.voucher_ids.mapped("name"))), len(ordered.voucher_ids))
         self.assertEqual(numbers, sorted(numbers), "Los números siguen el orden de las hojas del PDF.")
@@ -120,3 +118,10 @@ class TestRemitoBatchPrint(HttpCase):
         self.assertIn(self.pending.name, response.text)
         self.pickings.invalidate_recordset(["voucher_ids"])
         self.assertFalse(self.pickings.voucher_ids | self.pending.voucher_ids)
+
+    def test_count_pages_of_each_picking(self):
+        """Un remito de varias hojas consume un número por hoja; el conteo necesita el PDF real."""
+        Report = self.env["ir.actions.report"].with_context(force_report_rendering=True)
+        pages = Report._get_deliveryslip_pages("stock.report_deliveryslip", self.pickings)
+        self.assertEqual(pages[self.pickings[0].id], 1)
+        self.assertGreater(pages[self.long_picking.id], 1)

@@ -14,53 +14,8 @@ from PyPDF2 import PdfFileReader
 
 class ReportController(report.ReportController):
     def _count_pages_with_products(self, pdf_reader, picking_id):
-        """
-        Cuenta las páginas que realmente contienen productos
-        analizando el contenido de texto de cada página.
-        Usa identificadores de producto (código interno, código de barras)
-        para la detección, de forma independiente del idioma.
-        """
         picking = request.env["stock.picking"].browse(picking_id)
-        move_lines = picking.move_line_ids
-
-        # Si no hay move_lines, usar move_ids como fallback
-        if not move_lines:
-            move_lines = picking.move_ids
-
-        # Recopilar identificadores de producto
-        product_identifiers = set()
-        for line in move_lines:
-            product = getattr(line, "product_id", None)
-            if product:
-                if product.default_code:
-                    product_identifiers.add(product.default_code.lower().strip())
-                if product.barcode:
-                    product_identifiers.add(product.barcode.lower().strip())
-
-        pages_with_products = 0
-
-        for page_num in range(len(pdf_reader.pages)):
-            try:
-                page = pdf_reader.pages[page_num]
-                text = page.extract_text()
-                if not text:
-                    continue
-                text_lower = text.lower()
-                if product_identifiers and any(pid in text_lower for pid in product_identifiers):
-                    has_products = True
-                else:
-                    # Fallback: patrón numérico genérico (independiente del idioma)
-                    has_products = bool(re.search(r"\b\d+[.,]\d+\b", text_lower))
-
-                if has_products:
-                    pages_with_products += 1
-
-            except Exception:
-                # Si hay error extrayendo texto, asumimos que tiene productos
-                pages_with_products += 1
-
-        # Asegurar que al menos hay 1 página con productos
-        return max(1, pages_with_products)
+        return request.env["ir.actions.report"]._count_pages_with_products(pdf_reader, picking)
 
     @route()
     def report_download(self, data, context=None, token=None, **kwargs):
@@ -139,7 +94,8 @@ class ReportController(report.ReportController):
                 # Preimpreso: uno por hoja real de SU remito. Se cuentan todas antes de numerar:
                 # tomar el número bloquea la secuencia hasta el fin del request.
                 pdf_content = response.response[0] if len(pickings) == 1 else None
-                pages = self._get_deliveryslip_pages(preprinted, report_name, context, pdf_content)
+                Report = request.env["ir.actions.report"].with_context(**json.loads(context or "{}"))
+                pages = Report._get_deliveryslip_pages(report_name, preprinted, pdf_content)
                 # En el orden del PDF, que es el orden de las hojas del talonario.
                 for picking in to_number:
                     picking.assign_numbers(pages.get(picking.id, 1), picking.book_id)
@@ -162,31 +118,3 @@ class ReportController(report.ReportController):
             )
         )
         raise werkzeug.exceptions.InternalServerError(response=res) from error
-
-    def _get_deliveryslip_pages(self, pickings, report_name, context=None, pdf_content=None):
-        """Hojas con productos del remito de cada entrega, sin contar las copias."""
-        if not pickings:
-            return {}
-        Report = request.env["ir.actions.report"].with_context(**json.loads(context or "{}"))
-        if pdf_content is not None:
-            streams = {pickings.id: pdf_content}
-        else:
-            # One render, split by transfer when the core can; else each transfer is rendered alone.
-            streams = {
-                res_id: data["stream"].getvalue()
-                for res_id, data in Report._render_qweb_pdf_prepare_streams(report_name, {}, pickings.ids).items()
-                if res_id and data.get("stream")
-            }
-        copies_result = Report.search_read([("report_name", "=", report_name)], ["l10n_ar_copies"], limit=1)
-        copies = copies_result[0]["l10n_ar_copies"] if copies_result else None
-        divisor = {"triplicado": 3, "duplicado": 2}.get(copies, 1)
-        pages = {}
-        for picking in pickings:
-            try:
-                reader = PdfFileReader(io.BytesIO(streams[picking.id]))
-                pages[picking.id] = min(
-                    self._count_pages_with_products(reader, picking.id), int(len(reader.pages) / divisor)
-                )
-            except Exception:
-                pages[picking.id] = 1
-        return pages
