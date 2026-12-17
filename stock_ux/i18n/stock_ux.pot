@@ -234,6 +234,16 @@ msgid "Attachment Count"
 msgstr ""
 
 #. module: stock_ux
+#: model_terms:ir.ui.view,arch_db:stock_ux.view_stock_quant_tree_inventory_editable_inherit
+msgid "Available"
+msgstr ""
+
+#. module: stock_ux
+#: model_terms:ir.ui.view,arch_db:stock_ux.report_inventory
+msgid "Available Quantity"
+msgstr ""
+
+#. module: stock_ux
 #: model_terms:ir.ui.view,arch_db:stock_ux.view_picking_internal_search
 msgid "Backorders"
 msgstr ""
@@ -335,6 +345,11 @@ msgstr ""
 #. module: stock_ux
 #: model_terms:ir.ui.view,arch_db:stock_ux.view_stock_operation_wizard_form
 msgid "Confirm"
+msgstr ""
+
+#. module: stock_ux
+#: model_terms:ir.ui.view,arch_db:stock_ux.report_inventory
+msgid "Counted Quantity"
 msgstr ""
 
 #. module: stock_ux
@@ -867,6 +882,7 @@ msgid "Observations"
 msgstr ""
 
 #. module: stock_ux
+<<<<<<< 713442b0887aaede8820d74f0905f04e1b84d1db
 #. odoo-python
 #: code:addons/stock_ux/models/stock_move.py:0
 msgid ""
@@ -875,6 +891,14 @@ msgid ""
 msgstr ""
 
 #. module: stock_ux
+||||||| f0ba6ca424a45731e16f98c0a52e66fd7d37778d
+=======
+#: model_terms:ir.ui.view,arch_db:stock_ux.report_inventory
+msgid "On Hand Quantity"
+msgstr ""
+
+#. module: stock_ux
+>>>>>>> db723f053033903cd2badcbafe3c8abd0cab9d77
 #: model_terms:ir.ui.view,arch_db:stock_ux.view_picking_internal_search
 msgid "Operation Type"
 msgstr ""
@@ -1034,6 +1058,7 @@ msgstr ""
 
 #. module: stock_ux
 #: model:ir.model.fields,field_description:stock_ux.field_stock_product_zpl_lines__quantity
+#: model_terms:ir.ui.view,arch_db:stock_ux.report_inventory
 #: model_terms:ir.ui.view,arch_db:stock_ux.view_picking_label_custom_qty
 #: model_terms:ir.ui.view,arch_db:stock_ux.view_template_label_variant_qty
 msgid "Quantity"
