@@ -52,7 +52,7 @@ class TestRevaluationInCurrency(TransactionCase):
         self.assertAlmostEqual(product.product_tmpl_id.standard_price_in_currency, expected, places=2)
 
         # si solo se mueve el costo en moneda (ej. un landed cost), el template tiene que seguirlo
-        product.standard_price_in_currency = 5.0
+        product.with_context(disable_auto_svl=True).standard_price_in_currency = 5.0
         self.assertAlmostEqual(product.product_tmpl_id.standard_price_in_currency, 5.0, places=2)
 
     def test_revaluation_without_currency_value_keeps_currency_cost(self):

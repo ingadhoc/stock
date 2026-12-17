@@ -222,7 +222,7 @@ class TestLayerRecompute(TransactionCase):
         pdiff = bill.stock_valuation_layer_ids
         # what the previous computation left: taxed total of all billed units, cost not moved
         pdiff.value_in_currency = 36.40
-        product.standard_price_in_currency = 52.02
+        product.with_context(disable_auto_svl=True).standard_price_in_currency = 52.02
         bill_amount = bill.invoice_line_ids.amount_currency
 
         recompute = self.env["stock.valuation.layer.recompute"].create(
