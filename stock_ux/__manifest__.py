@@ -19,7 +19,13 @@
 ##############################################################################
 {
     "name": "Stock UX",
+<<<<<<< 5cd27f4e804110ee0f3f0cd51604c3a31a3205ef
     "version": "20.0.1.2.0",
+||||||| c1d748c623f4fd889ef4525a5bff5970d9124c56
+    "version": "19.0.1.26.0",
+=======
+    "version": "19.0.1.27.0",
+>>>>>>> c3efb85741adcc35da2de2636bf1da180abf2c2b
     "category": "Warehouse Management",
     "sequence": 14,
     "summary": "",
