@@ -5,7 +5,7 @@
 import io
 import re
 
-from odoo import models, tools
+from odoo import models
 from PyPDF2 import PdfFileReader
 
 
@@ -76,22 +76,11 @@ class IrActionsReport(models.Model):
             return {}
         if pdf_content is not None:
             streams = {pickings.id: pdf_content}
-        elif (tools.config["test_enable"] or tools.config["test_file"]) and not self.env.context.get(
-            "force_report_rendering"
-        ):
-            # Same fallback as _render_qweb_pdf: tests have no worker free for wkhtmltopdf.
-            streams = {}
         else:
             # One render, split by transfer when the core can; else each transfer is rendered alone.
-            streams = {
-                res_id: data["stream"].getvalue()
-                for res_id, data in self._render_qweb_pdf_prepare_streams(report_name, {}, pickings.ids).items()
-                if res_id and data.get("stream")
-            }
+            streams = self._get_pdf_streams(report_name, pickings.ids)
             for res_id in set(pickings.ids) - set(streams):
-                data = self._render_qweb_pdf_prepare_streams(report_name, {}, [res_id]).get(res_id) or {}
-                if data.get("stream"):
-                    streams[res_id] = data["stream"].getvalue()
+                streams.update(self._get_pdf_streams(report_name, [res_id]))
         report = self.search([("report_name", "=", report_name)], limit=1)
         # l10n_ar_copies comes from l10n_ar_ux, which this module does not depend on.
         copies = report.l10n_ar_copies if report and "l10n_ar_copies" in report._fields else None
@@ -106,3 +95,14 @@ class IrActionsReport(models.Model):
             except Exception:
                 pages[picking.id] = 1
         return pages
+
+    def _get_pdf_streams(self, report_name, res_ids):
+        """PDF bytes per record, through the same path as _render_qweb_pdf (report_type, tests)."""
+        collected_streams, report_type = self._pre_render_qweb_pdf(report_name, res_ids=res_ids)
+        if report_type != "pdf":
+            return {}
+        return {
+            res_id: data["stream"].getvalue()
+            for res_id, data in collected_streams.items()
+            if res_id and data.get("stream")
+        }
