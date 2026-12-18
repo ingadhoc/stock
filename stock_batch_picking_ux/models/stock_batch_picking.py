@@ -25,7 +25,13 @@ class StockPickingBatch(models.Model):
         compute="_compute_picking_type_data",
     )
     number_of_packages = fields.Integer(
+        compute="_compute_number_of_packages",
+        store=True,
+        readonly=False,
         copy=False,
+    )
+    calculate_number_of_packages = fields.Boolean(
+        related="picking_type_id.number_of_packages",
     )
     picking_type_id = fields.Many2one(required=True)
     picking_type_ids = fields.Many2many(
@@ -109,6 +115,18 @@ class StockPickingBatch(models.Model):
             if rec.picking_type_code == "outgoing":
                 rec.restrict_number_package = any(t.restrict_number_package for t in types)
 
+    @api.depends(
+        "picking_type_id.number_of_packages",
+        "picking_ids.move_line_ids.result_package_id.package_dest_id",
+    )
+    def _compute_number_of_packages(self):
+        # Same packages stock_ux counts on each picking, but a package shared by two pickings counts once.
+        for batch in self:
+            if batch.calculate_number_of_packages and batch.state not in ("done", "cancel"):
+                batch.number_of_packages = len(batch.picking_ids._get_packages_for_print())
+            else:
+                batch.number_of_packages = batch.number_of_packages
+
     @api.onchange("partner_id")
     def changes_set_pickings(self):
         """Al fijar/cambiar el cliente sacamos del lote solo los traslados que no
@@ -122,6 +140,9 @@ class StockPickingBatch(models.Model):
     def action_done(self):
         # Packages go on the batch only when it has a partner; otherwise each picking keeps its own.
         for rec in self.filtered("partner_id"):
+            # stock_ux sets and checks each picking's own packages; a detached picking must not get the batch total.
+            if rec.calculate_number_of_packages:
+                continue
             if rec.restrict_number_package and not rec.number_of_packages > 0:
                 raise UserError(_("The number of packages can not be 0"))
             if rec.number_of_packages:
