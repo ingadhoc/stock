@@ -17,3 +17,4 @@ from . import stock_warehouse
 from . import stock_location
 from . import stock_forecasted
 from . import stock_quant
+from . import ir_actions_report
