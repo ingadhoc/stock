@@ -24,3 +24,9 @@ class ProductTemplate(models.Model):
     def _search_free_qty(self, operator, value):
         variants = self.env["product.product"]._search([("free_qty", operator, value)])
         return [("product_variant_ids", "in", variants)]
+
+    def action_archive(self):
+        variants = self.filtered("active").product_variant_ids
+        warning = variants._get_archive_stock_warning()
+        res = super().action_archive()
+        return variants._archive_warning_action(warning, res)
