@@ -36,6 +36,32 @@
         <field name="paperformat_id" ref="stock_ux.paperformat_label_10x15"/>
     </record>
 
+    <!-- Shells: the Mercado Libre label is the attachment Odumbo leaves on the transfer, not a rendered template. -->
+    <template id="report_meli_label_pdf"/>
+    <template id="report_meli_label_zpl"/>
+
+    <record id="action_report_meli_label_pdf" model="ir.actions.report">
+        <field name="name">Etiqueta de Mercado Libre (PDF)</field>
+        <field name="model">stock.picking</field>
+        <field name="binding_model_id" ref="stock.model_stock_picking"/>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">stock_ux.report_meli_label_pdf</field>
+        <field name="print_report_name">'Etiqueta-ML-%s' % object.name</field>
+        <field name="binding_type">report</field>
+        <field name="domain">[('meli_label_available', '=', True)]</field>
+    </record>
+
+    <record id="action_report_meli_label_zpl" model="ir.actions.report">
+        <field name="name">Etiqueta de Mercado Libre (ZPL)</field>
+        <field name="model">stock.picking</field>
+        <field name="binding_model_id" ref="stock.model_stock_picking"/>
+        <field name="report_type">qweb-text</field>
+        <field name="report_name">stock_ux.report_meli_label_zpl</field>
+        <field name="print_report_name">'Etiqueta-ML-%s' % object.name</field>
+        <field name="binding_type">report</field>
+        <field name="domain">[('meli_label_available', '=', True)]</field>
+    </record>
+
     <record id="action_custom_barcode_transfer_template_view_zpl" model="ir.actions.report">
         <field name="name">Product Labels from Picking (ZPL)</field>
         <field name="model">product.label.layout</field>

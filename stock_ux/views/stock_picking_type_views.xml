@@ -36,6 +36,13 @@
                     </group>
                 </group>
             </xpath>
+            <field name="auto_print_packages" position="after">
+                <label for="auto_print_shipping_label" string="Shipping Label" invisible="code == 'incoming'"/>
+                <div class="o_row" invisible="code == 'incoming'">
+                    <field name="auto_print_shipping_label"/>
+                    <field name="shipping_label_format" invisible="not auto_print_shipping_label"/>
+                </div>
+            </field>
             <field name="sequence_id" position="after">
                 <field name="mail_template_id"  context="{'default_model': 'stock.picking'}"/>
             </field>

@@ -5,6 +5,19 @@
 ##############################################################################
 from odoo import models, fields, api, _
 from odoo.exceptions import ValidationError, UserError
+from odoo.addons.web.controllers.utils import clean_action
+
+# Odumbo attaches the Mercado Libre label with these names, in PDF and in ZPL.
+MELI_LABEL_NAMES = {
+    "pdf": "Etiqueta MercadoLibre %",
+    "zpl": "Etiqueta ZPL MercadoLibre %",
+}
+SHIPPING_LABEL_REPORTS = {
+    (True, "pdf"): "stock_ux.action_report_meli_label_pdf",
+    (True, "zpl"): "stock_ux.action_report_meli_label_zpl",
+    (False, "pdf"): "stock_ux.action_custom_label_transfer_template_view_pdf",
+    (False, "zpl"): "stock_ux.action_custom_label_transfer_template_zpl",
+}
 
 
 class StockPicking(models.Model):
@@ -21,6 +34,10 @@ class StockPicking(models.Model):
     number_of_packages = fields.Integer(
         string="Number of Packages",
         copy=False,
+    )
+    meli_label_available = fields.Boolean(
+        compute="_compute_meli_label_available",
+        help="Technical field: the sale of this transfer has the Mercado Libre label attached.",
     )
 
     def button_validate(self):
@@ -167,3 +184,78 @@ class StockPicking(models.Model):
                             )
                         )
         return super().write(vals)
+
+    def _search_meli_label_attachments(self, name_pattern):
+        # Odumbo attaches the label to the first transfer of the sale only, so it is searched on all of them.
+        return self.env["ir.attachment"].search(
+            [
+                ("res_model", "=", "stock.picking"),
+                ("res_id", "in", (self | self.sale_id.picking_ids).ids),
+                ("name", "=ilike", name_pattern),
+            ],
+            order="id desc",
+        )
+
+    @api.depends("sale_id")
+    def _compute_meli_label_available(self):
+        attachments = self._search_meli_label_attachments("Etiqueta%MercadoLibre %")
+        for picking in self:
+            pickings = picking.sale_id.picking_ids or picking
+            picking.meli_label_available = any(att.res_id in pickings.ids for att in attachments)
+
+    def _get_meli_label_attachments(self, label_format):
+        """Return the latest Mercado Libre label of each sale, in 'pdf' or 'zpl'."""
+        attachments = self._search_meli_label_attachments(MELI_LABEL_NAMES[label_format])
+        labels = self.env["ir.attachment"]
+        for picking in self:
+            pickings = picking.sale_id.picking_ids or picking
+            labels |= attachments.filtered(lambda att: att.res_id in pickings.ids)[:1]
+        return labels
+
+    def _get_shipping_label_pickings(self):
+        """The label goes on the delivery: on a pick or a pack, it is the one of the delivery that follows."""
+        res = self.env["stock.picking"]
+        for picking in self:
+            deliveries = picking.filtered(lambda p: p.picking_type_code == "outgoing")
+            seen = picking
+            next_pickings = picking._get_next_transfers() - seen
+            while not deliveries and next_pickings:
+                deliveries = next_pickings.filtered(
+                    lambda p: p.picking_type_code == "outgoing" and p.state not in ("done", "cancel")
+                )
+                seen |= next_pickings
+                next_pickings = next_pickings._get_next_transfers() - seen
+            res |= deliveries or picking
+        return res
+
+    def _get_shipping_label_actions(self, label_format):
+        """Report actions of the shipping label: the Mercado Libre one if the sale has it, the dispatch one otherwise."""
+        pickings = self._get_shipping_label_pickings()
+        by_report = pickings.grouped(
+            lambda p: self.env.ref(SHIPPING_LABEL_REPORTS[p.meli_label_available, label_format])
+        )
+        return [
+            clean_action(report.report_action(report_pickings.ids, config=False), self.env)
+            for report, report_pickings in by_report.items()
+        ]
+
+    def _print_shipping_label(self, label_format):
+        actions = self._get_shipping_label_actions(label_format)
+        if not actions:
+            return False
+        if len(actions) == 1:
+            return actions[0]
+        return {"type": "ir.actions.client", "tag": "do_multi_print", "params": {"reports": actions}}
+
+    def action_print_shipping_label_pdf(self):
+        return self._print_shipping_label("pdf")
+
+    def action_print_shipping_label_zpl(self):
+        return self._print_shipping_label("zpl")
+
+    def _get_autoprint_report_actions(self):
+        report_actions = super()._get_autoprint_report_actions()
+        to_print = self.filtered("picking_type_id.auto_print_shipping_label")
+        for label_format, pickings in to_print.grouped(lambda p: p.picking_type_id.shipping_label_format).items():
+            report_actions += pickings._get_shipping_label_actions(label_format)
+        return report_actions
