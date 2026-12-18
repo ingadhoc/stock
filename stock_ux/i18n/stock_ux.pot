@@ -6,14 +6,20 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Odoo Server 20.0+e\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-19 12:23+0000\n"
-"PO-Revision-Date: 2026-11-19 12:23+0000\n"
+"POT-Creation-Date: 2026-12-18 18:01+0000\n"
+"PO-Revision-Date: 2026-12-18 18:01+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: \n"
 "Plural-Forms: \n"
+
+#. module: stock_ux
+#: model:ir.actions.report,print_report_name:stock_ux.action_report_meli_label_pdf
+#: model:ir.actions.report,print_report_name:stock_ux.action_report_meli_label_zpl
+msgid "'Etiqueta-ML-%s' % object.name"
+msgstr ""
 
 #. module: stock_ux
 #. odoo-python
@@ -234,6 +240,11 @@ msgid "Attachment Count"
 msgstr ""
 
 #. module: stock_ux
+#: model:ir.model.fields,field_description:stock_ux.field_stock_picking_type__auto_print_shipping_label
+msgid "Auto Print Shipping Label"
+msgstr ""
+
+#. module: stock_ux
 #: model_terms:ir.ui.view,arch_db:stock_ux.view_picking_internal_search
 msgid "Backorders"
 msgstr ""
@@ -392,6 +403,7 @@ msgid ""
 msgstr ""
 
 #. module: stock_ux
+#: model:ir.model.fields,field_description:stock_ux.field_ir_actions_report__display_name
 #: model:ir.model.fields,field_description:stock_ux.field_mail_message__display_name
 #: model:ir.model.fields,field_description:stock_ux.field_product_label_layout__display_name
 #: model:ir.model.fields,field_description:stock_ux.field_product_product__display_name
@@ -474,6 +486,16 @@ msgid "En Comprobantes de Transferencia usar Descripción de Origen"
 msgstr ""
 
 #. module: stock_ux
+#: model:ir.actions.report,name:stock_ux.action_report_meli_label_pdf
+msgid "Etiqueta de Mercado Libre (PDF)"
+msgstr ""
+
+#. module: stock_ux
+#: model:ir.actions.report,name:stock_ux.action_report_meli_label_zpl
+msgid "Etiqueta de Mercado Libre (ZPL)"
+msgstr ""
+
+#. module: stock_ux
 #: model:ir.actions.report,name:stock_ux.action_custom_label_transfer_template_view_pdf
 msgid "Etiqueta de despacho (PDF)"
 msgstr ""
@@ -540,6 +562,7 @@ msgid "Has Message"
 msgstr ""
 
 #. module: stock_ux
+#: model:ir.model.fields,field_description:stock_ux.field_ir_actions_report__id
 #: model:ir.model.fields,field_description:stock_ux.field_mail_message__id
 #: model:ir.model.fields,field_description:stock_ux.field_product_label_layout__id
 #: model:ir.model.fields,field_description:stock_ux.field_product_product__id
@@ -731,6 +754,11 @@ msgid "Max Quantity"
 msgstr ""
 
 #. module: stock_ux
+#: model:ir.model.fields,field_description:stock_ux.field_stock_picking__meli_label_available
+msgid "Meli Label Available"
+msgstr ""
+
+#. module: stock_ux
 #: model:ir.model,name:stock_ux.model_mail_message
 msgid "Message"
 msgstr ""
@@ -903,6 +931,11 @@ msgstr ""
 #. module: stock_ux
 #: model:ir.model.fields,field_description:stock_ux.field_stock_warehouse__delivery_steps
 msgid "Outgoing Shipments"
+msgstr ""
+
+#. module: stock_ux
+#: model:ir.model.fields.selection,name:stock_ux.selection__stock_picking_type__shipping_label_format__pdf
+msgid "PDF"
 msgstr ""
 
 #. module: stock_ux
@@ -1086,6 +1119,11 @@ msgid "Remaining parts of picking partially processed"
 msgstr ""
 
 #. module: stock_ux
+#: model:ir.model,name:stock_ux.model_ir_actions_report
+msgid "Report Action"
+msgstr ""
+
+#. module: stock_ux
 #: model:ir.model.fields,field_description:stock_ux.field_stock_picking_type__restrict_number_package
 msgid "Restrict Number Package"
 msgstr ""
@@ -1193,6 +1231,16 @@ msgid "Set the number of packages of these transfers: %s"
 msgstr ""
 
 #. module: stock_ux
+#: model_terms:ir.ui.view,arch_db:stock_ux.view_picking_type_form
+msgid "Shipping Label"
+msgstr ""
+
+#. module: stock_ux
+#: model:ir.model.fields,field_description:stock_ux.field_stock_picking_type__shipping_label_format
+msgid "Shipping Label Format"
+msgstr ""
+
+#. module: stock_ux
 #: model:ir.model.fields,field_description:stock_ux.field_stock_warehouse__code
 msgid "Short Name"
 msgstr ""
@@ -1295,6 +1343,13 @@ msgid "Supplying Warehouse"
 msgstr ""
 
 #. module: stock_ux
+#: model:ir.model.fields,help:stock_ux.field_stock_picking__meli_label_available
+msgid ""
+"Technical field: the sale of this transfer has the Mercado Libre label "
+"attached."
+msgstr ""
+
+#. module: stock_ux
 #. odoo-python
 #: code:addons/stock_ux/models/stock_quant.py:0
 msgid ""
@@ -1327,6 +1382,13 @@ msgstr ""
 msgid ""
 "The quantity to print (%(to_print)s) cannot be greater than the original "
 "quantity (%(original)s)."
+msgstr ""
+
+#. module: stock_ux
+#. odoo-python
+#: code:addons/stock_ux/models/ir_actions_report.py:0
+msgid ""
+"The selected transfers do not have the Mercado Libre label attached yet."
 msgstr ""
 
 #. module: stock_ux
@@ -1463,6 +1525,14 @@ msgid ""
 msgstr ""
 
 #. module: stock_ux
+#: model:ir.model.fields,help:stock_ux.field_stock_picking_type__auto_print_shipping_label
+msgid ""
+"When a transfer of this type is validated, print the shipping label of its "
+"delivery: the Mercado Libre label if the sale has it, the dispatch label "
+"otherwise."
+msgstr ""
+
+#. module: stock_ux
 #: model:ir.model.fields,help:stock_ux.field_stock_route__warehouse_selectable
 msgid ""
 "When a warehouse is selected for this route, this route should be seen as "
@@ -1550,6 +1620,11 @@ msgid ""
 "You cannot change the Operation Type once it has been set. This action is "
 "restricted for your user. Please contact your Inventory Manager if you need "
 "to perform this operation."
+msgstr ""
+
+#. module: stock_ux
+#: model:ir.model.fields.selection,name:stock_ux.selection__stock_picking_type__shipping_label_format__zpl
+msgid "ZPL"
 msgstr ""
 
 #. module: stock_ux

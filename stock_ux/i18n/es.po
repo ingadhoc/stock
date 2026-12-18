@@ -9,8 +9,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Odoo Server 20.0+e\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-19 12:24+0000\n"
-"PO-Revision-Date: 2026-11-19 12:24+0000\n"
+"POT-Creation-Date: 2026-12-18 18:02+0000\n"
+"PO-Revision-Date: 2026-12-18 18:02+0000\n"
 "Last-Translator: Luciano Esperlazza <les@adhoc.inc>\n"
 "Language-Team: Spanish <https://translation.dev-adhoc.com/projects/stock-20-0/stock-20-0-stock_ux/es/>\n"
 "Language: es\n"
@@ -19,6 +19,12 @@ msgstr ""
 "Content-Transfer-Encoding: \n"
 "Plural-Forms: nplurals=3; plural=(n == 1) ? 0 : ((n != 0 && n % 1000000 == 0) ? 1 : 2);\n"
 "X-Generator: Weblate 5.10.4\n"
+
+#. module: stock_ux
+#: model:ir.actions.report,print_report_name:stock_ux.action_report_meli_label_pdf
+#: model:ir.actions.report,print_report_name:stock_ux.action_report_meli_label_zpl
+msgid "'Etiqueta-ML-%s' % object.name"
+msgstr ""
 
 #. module: stock_ux
 #. odoo-python
@@ -243,6 +249,11 @@ msgstr "Movimientos Asignados"
 #: model:ir.model.fields,field_description:stock_ux.field_stock_warehouse_orderpoint__message_attachment_count
 msgid "Attachment Count"
 msgstr "Nº de archivos adjuntos"
+
+#. module: stock_ux
+#: model:ir.model.fields,field_description:stock_ux.field_stock_picking_type__auto_print_shipping_label
+msgid "Auto Print Shipping Label"
+msgstr "Imprimir etiqueta de envío al validar"
 
 #. module: stock_ux
 #: model_terms:ir.ui.view,arch_db:stock_ux.view_picking_internal_search
@@ -499,6 +510,16 @@ msgstr ""
 #. module: stock_ux
 #: model:ir.model.fields,field_description:stock_ux.field_res_config_settings__delivery_slip_use_origin
 msgid "En Comprobantes de Transferencia usar Descripción de Origen"
+msgstr ""
+
+#. module: stock_ux
+#: model:ir.actions.report,name:stock_ux.action_report_meli_label_pdf
+msgid "Etiqueta de Mercado Libre (PDF)"
+msgstr ""
+
+#. module: stock_ux
+#: model:ir.actions.report,name:stock_ux.action_report_meli_label_zpl
+msgid "Etiqueta de Mercado Libre (ZPL)"
 msgstr ""
 
 #. module: stock_ux
@@ -778,6 +799,11 @@ msgid "Max Quantity"
 msgstr "Cantidad máxima"
 
 #. module: stock_ux
+#: model:ir.model.fields,field_description:stock_ux.field_stock_picking__meli_label_available
+msgid "Meli Label Available"
+msgstr "Etiqueta de Mercado Libre disponible"
+
+#. module: stock_ux
 #: model:ir.model,name:stock_ux.model_mail_message
 msgid "Message"
 msgstr "Mensaje"
@@ -955,6 +981,11 @@ msgstr "Ubicación original de Origen"
 #: model:ir.model.fields,field_description:stock_ux.field_stock_warehouse__delivery_steps
 msgid "Outgoing Shipments"
 msgstr "Envíos salientes"
+
+#. module: stock_ux
+#: model:ir.model.fields.selection,name:stock_ux.selection__stock_picking_type__shipping_label_format__pdf
+msgid "PDF"
+msgstr ""
 
 #. module: stock_ux
 #: model_terms:ir.ui.view,arch_db:stock_ux.view_picking_internal_search
@@ -1146,6 +1177,11 @@ msgid "Remaining parts of picking partially processed"
 msgstr "Partes restantes de la recogida parcialmente procesadas"
 
 #. module: stock_ux
+#: model:ir.model,name:stock_ux.model_ir_actions_report
+msgid "Report Action"
+msgstr "Acción de reporte"
+
+#. module: stock_ux
 #: model:ir.model.fields,field_description:stock_ux.field_stock_picking_type__restrict_number_package
 msgid "Restrict Number Package"
 msgstr "Requerir número de paquetes"
@@ -1257,6 +1293,16 @@ msgid "Set the number of packages of these transfers: %s"
 msgstr "Falta el número de paquetes en estas transferencias: %s"
 
 #. module: stock_ux
+#: model_terms:ir.ui.view,arch_db:stock_ux.view_picking_type_form
+msgid "Shipping Label"
+msgstr "Etiqueta de envío"
+
+#. module: stock_ux
+#: model:ir.model.fields,field_description:stock_ux.field_stock_picking_type__shipping_label_format
+msgid "Shipping Label Format"
+msgstr "Formato de la etiqueta de envío"
+
+#. module: stock_ux
 #: model:ir.model.fields,field_description:stock_ux.field_stock_warehouse__code
 msgid "Short Name"
 msgstr "Nombre corto"
@@ -1360,6 +1406,15 @@ msgid "Supplying Warehouse"
 msgstr "Almacén de suministros"
 
 #. module: stock_ux
+#: model:ir.model.fields,help:stock_ux.field_stock_picking__meli_label_available
+msgid ""
+"Technical field: the sale of this transfer has the Mercado Libre label "
+"attached."
+msgstr ""
+"Campo técnico: la venta de esta transferencia tiene adjunta la etiqueta de "
+"Mercado Libre."
+
+#. module: stock_ux
 #. odoo-python
 #: code:addons/stock_ux/models/stock_quant.py:0
 msgid ""
@@ -1404,6 +1459,15 @@ msgid ""
 msgstr ""
 "La cantidad a imprimir (%(to_print)s) no puede ser mayor que la cantidad "
 "original (%(original)s)."
+
+#. module: stock_ux
+#. odoo-python
+#: code:addons/stock_ux/models/ir_actions_report.py:0
+msgid ""
+"The selected transfers do not have the Mercado Libre label attached yet."
+msgstr ""
+"Las transferencias seleccionadas todavía no tienen adjunta la etiqueta de "
+"Mercado Libre."
 
 #. module: stock_ux
 #. odoo-python
@@ -1548,6 +1612,17 @@ msgstr ""
 "calculará en función de los paquetes que contengan los movimientos."
 
 #. module: stock_ux
+#: model:ir.model.fields,help:stock_ux.field_stock_picking_type__auto_print_shipping_label
+msgid ""
+"When a transfer of this type is validated, print the shipping label of its "
+"delivery: the Mercado Libre label if the sale has it, the dispatch label "
+"otherwise."
+msgstr ""
+"Al validar una transferencia de este tipo, imprime la etiqueta de envío de "
+"su entrega: la de Mercado Libre si la venta la tiene y, si no, la etiqueta "
+"de despacho."
+
+#. module: stock_ux
 #: model:ir.model.fields,help:stock_ux.field_stock_route__warehouse_selectable
 msgid ""
 "When a warehouse is selected for this route, this route should be seen as "
@@ -1653,6 +1728,11 @@ msgstr ""
 "No se puede modificar el tipo de operación una vez que se ha establecido. "
 "Esta acción está restringida para su usuario. Póngase en contacto con su "
 "administrador de inventario si necesita realizar esta operación."
+
+#. module: stock_ux
+#: model:ir.model.fields.selection,name:stock_ux.selection__stock_picking_type__shipping_label_format__zpl
+msgid "ZPL"
+msgstr ""
 
 #. module: stock_ux
 #: model:ir.model.fields.selection,name:stock_ux.selection__product_label_layout__zpl_template__zpl_5x25

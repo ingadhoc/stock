@@ -37,3 +37,12 @@ class StockPickingType(models.Model):
         help="When a picking of this type is validated, the number of packages will be computed"
         " according to the packages contained in the moves.",
     )
+    auto_print_shipping_label = fields.Boolean(
+        help="When a transfer of this type is validated, print the shipping label of its delivery: "
+        "the Mercado Libre label if the sale has it, the dispatch label otherwise.",
+    )
+    shipping_label_format = fields.Selection(
+        [("zpl", "ZPL"), ("pdf", "PDF")],
+        default="zpl",
+        required=True,
+    )
