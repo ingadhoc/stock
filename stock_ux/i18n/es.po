@@ -125,6 +125,28 @@ msgstr ""
 "dividido por 4 para mensualizar(restadas devoluciones)."
 
 #. module: stock_ux
+#. odoo-python
+#: code:addons/stock_ux/models/stock_picking.py:0
+msgid ""
+"Cannot transfer more than initial demand!\n"
+"\n"
+"Product: %(product)s\n"
+"Initial Demand: %(demand)s\n"
+"Attempted Transfer: %(quantity)s\n"
+"\n"
+"Please update the source document (Purchase/Sales Order) to increase "
+"quantities."
+msgstr ""
+"¡No se puede transferir más que la demanda inicial!\n"
+"\n"
+"Producto: %(product)s\n"
+"Demanda inicial: %(demand)s\n"
+"Cantidad a transferir: %(quantity)s\n"
+"\n"
+"Actualice el documento de origen (orden de compra o de venta) para aumentar "
+"las cantidades."
+
+#. module: stock_ux
 #: model:ir.actions.act_window,name:stock_ux.action_stock_operation_wizard
 #: model_terms:ir.ui.view,arch_db:stock_ux.view_stock_operation_wizard_form
 msgid "Change Locations"
