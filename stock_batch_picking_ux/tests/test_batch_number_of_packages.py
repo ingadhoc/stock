@@ -3,13 +3,14 @@
 # directory
 ##############################################################################
 from odoo.exceptions import UserError
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import Form, TransactionCase, tagged
 
 
 @tagged("post_install", "-at_install")
 class TestBatchNumberOfPackages(TransactionCase):
-    """A batch with a partner sets the packages of its pickings; a batch with
-    several partners leaves them to each picking."""
+    """A batch with a partner sets the packages of its pickings, or computes
+    them when the operation type does; a batch with several partners leaves
+    them to each picking."""
 
     @classmethod
     def setUpClass(cls):
@@ -24,7 +25,8 @@ class TestBatchNumberOfPackages(TransactionCase):
         cls.customer_loc = cls.env.ref("stock.stock_location_customers")
         cls.env["stock.quant"]._update_available_quantity(cls.product, cls.stock_loc, 100)
 
-    def _new_delivery(self, partner):
+    def _new_delivery(self, partner, product=None):
+        product = product or self.product
         picking = self.env["stock.picking"].create(
             {
                 "picking_type_id": self.picking_type_out.id,
@@ -36,7 +38,7 @@ class TestBatchNumberOfPackages(TransactionCase):
                         0,
                         0,
                         {
-                            "product_id": self.product.id,
+                            "product_id": product.id,
                             "product_uom_qty": 1,
                             "location_id": self.stock_loc.id,
                             "location_dest_id": self.customer_loc.id,
@@ -107,3 +109,48 @@ class TestBatchNumberOfPackages(TransactionCase):
         self.assertEqual(batch.state, "done")
         self.assertEqual(picking_a.number_of_packages, 1)
         self.assertEqual(picking_b.number_of_packages, 1)
+
+    def test_single_partner_batch_with_computed_packages(self):
+        self.picking_type_out.number_of_packages = True
+        pickings = self._new_delivery(self.partner_a) | self._new_delivery(self.partner_a)
+        batch = self._new_batch(pickings)
+        for picking in pickings:
+            picking.action_put_in_pack()
+
+        self.assertEqual(batch.number_of_packages, 2)
+        with Form(batch) as batch_form, self.assertRaises(AssertionError):
+            batch_form.number_of_packages = 5
+
+        batch.action_done()
+
+        self.assertEqual(batch.state, "done")
+        self.assertEqual(batch.number_of_packages, 2)
+        self.assertEqual(pickings.mapped("number_of_packages"), [1, 1])
+
+    def test_single_partner_batch_counts_a_shared_package_once(self):
+        self.picking_type_out.number_of_packages = True
+        pickings = self._new_delivery(self.partner_a) | self._new_delivery(self.partner_a)
+        batch = self._new_batch(pickings)
+        batch.action_put_in_pack()
+
+        self.assertEqual(batch.number_of_packages, 1)
+
+        batch.action_done()
+
+        self.assertEqual(batch.number_of_packages, 1)
+        # Each picking counts the package it travels in.
+        self.assertEqual(pickings.mapped("number_of_packages"), [1, 1])
+
+    def test_computed_packages_skip_a_detached_picking(self):
+        self.picking_type_out.number_of_packages = True
+        product_without_stock = self.env["product.product"].create({"name": "No stock", "is_storable": True})
+        picking = self._new_delivery(self.partner_a)
+        waiting_picking = self._new_delivery(self.partner_a, product_without_stock)
+        batch = self._new_batch(picking | waiting_picking)
+        picking.action_put_in_pack()
+
+        batch.action_done()
+
+        self.assertEqual(picking.number_of_packages, 1)
+        self.assertFalse(waiting_picking.batch_id)
+        self.assertEqual(waiting_picking.number_of_packages, 0)

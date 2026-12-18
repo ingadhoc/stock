@@ -87,7 +87,9 @@
             </field>
             <group id="batch_delivery_data" position="after">
                 <group id="column2">
-                    <field name="number_of_packages" invisible="picking_type_code == 'incoming' or not partner_id"/>
+                    <field name="number_of_packages"
+                           invisible="picking_type_code == 'incoming' or not partner_id"
+                           readonly="calculate_number_of_packages"/>
                 </group>
             </group>
             <!-- dejamos scheduled_date del lado derecho igual que en pickings -->
