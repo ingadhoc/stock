@@ -420,7 +420,10 @@ class productProduct(models.Model):
                 # Same rule as the core: remaining layers / quantity, or the last incoming
                 # price when there is no stock left.
                 for product in products:
-                    product_in_valuation = product._with_valuation_context()
+                    # The layers are the company's own (see _run_fifo_get_stack): so is the quantity
+                    product_in_valuation = product.with_context(
+                        allowed_company_ids=self.env.company.ids
+                    )._with_valuation_context()
                     qty_available = product_in_valuation.qty_available
                     new_price_in_currency = None
                     if product.uom_id.compare(qty_available, 0) > 0:
