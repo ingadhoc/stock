@@ -23,5 +23,16 @@ class StockMove(models.Model):
     def _get_value_from_bill(self, aml):
         rate = self._get_receipt_rate()
         if rate and aml.currency_id == self.purchase_line_id.order_id.currency_id:
-            return aml.company_id.currency_id.round(aml.price_subtotal / rate)
+            value = aml.price_subtotal
+            if aml.tax_ids:
+                # Same as the core: non-deductible taxes (no account) are part of the cost
+                value = aml.tax_ids.compute_all(
+                    aml.price_unit * (1 - (aml.discount or 0.0) / 100.0),
+                    currency=aml.currency_id,
+                    quantity=aml.quantity,
+                    product=aml.product_id,
+                    partner=aml.partner_id,
+                    rounding_method="round_globally",
+                )["total_void"]
+            return aml.company_id.currency_id.round(value / rate)
         return super()._get_value_from_bill(aml)
