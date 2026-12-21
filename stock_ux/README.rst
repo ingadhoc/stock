@@ -45,6 +45,7 @@ Stock UX
 #. Report which row, product or column an inventory import cannot take, instead of one message for the whole file, and refuse the columns that would move stock with no move behind them.
 #. Offer an import template for inventory adjustments carrying the column that identifies each stock line, only columns an adjustment can take, and the export/fill/re-import order of work.
 #. Only users with "Inventory Adjustments" can move stock from or to an inventory adjustment location. Scrapping and removing parts in a repair are not adjustments and keep working without it.
+#. A warehouse can be read, and so chosen, from any company the user has permission on, even if it is not ticked in the company selector. Creating, editing or deleting one still needs the company ticked, and a user without permission on the company does not see its warehouses.
 
 Installation
 ============
