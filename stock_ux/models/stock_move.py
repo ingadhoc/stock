@@ -339,3 +339,17 @@ class StockMove(models.Model):
                 )
                 % ", ".join(protected_moves.mapped("display_name"))
             )
+
+    def _get_out_svl_vals(self, forced_quantity):
+        # Lot-valuated lines that round to 0 in the product UoM must not be valued
+        return super(StockMove, self.with_context(skip_zero_uom_out_lines=True))._get_out_svl_vals(forced_quantity)
+
+    def _get_out_move_lines(self):
+        lines = super()._get_out_move_lines()
+        if not self.env.context.get("skip_zero_uom_out_lines"):
+            return lines
+        return lines.filtered(
+            lambda line: not float_is_zero(
+                line.quantity_product_uom, precision_rounding=line.product_id.uom_id.rounding
+            )
+        )
