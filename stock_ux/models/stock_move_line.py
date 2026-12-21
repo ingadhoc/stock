@@ -108,6 +108,43 @@ class StockMoveLine(models.Model):
             total_available = sum(quants.mapped("available_quantity"))
         return total_available
 
+    def _check_serial_reserved_once(self):
+        """A serial number can be reserved by a single move line: a second one leaves the quant
+        with more reserved than on hand and the later validation frees it from the first."""
+        if self.env.context.get("trigger_assign"):
+            return
+        for ml in self:
+            if (
+                ml.product_id.tracking != "serial"
+                or not ml.lot_id
+                or ml.state in ("done", "cancel")
+                or ml.quantity_product_uom <= 0
+                or not ml.picking_id.picking_type_id.block_manual_lines
+                or ml.location_id.should_bypass_reservation()
+            ):
+                continue
+            other = self.search(
+                [
+                    ("id", "!=", ml.id),
+                    ("state", "not in", ("done", "cancel")),
+                    ("product_id", "=", ml.product_id.id),
+                    ("lot_id", "=", ml.lot_id.id),
+                    ("location_id", "=", ml.location_id.id),
+                    ("owner_id", "=", ml.owner_id.id),
+                    ("package_id", "=", ml.package_id.id),
+                    ("quantity_product_uom", ">", 0),
+                ],
+                limit=1,
+            )
+            if other:
+                raise ValidationError(
+                    _(
+                        "The serial number %(lot)s is already reserved in %(picking)s.",
+                        lot=ml.lot_id.display_name,
+                        picking=other.picking_id.display_name or other.move_id.display_name,
+                    )
+                )
+
     @api.model_create_multi
     def create(self, vals_list):
         """This is to solve a bug when create the sml (the value is not completed after creation)
@@ -118,6 +155,7 @@ class StockMoveLine(models.Model):
                 product = rec.product_id.with_context(lang=rec.picking_id.partner_id.lang or rec.env.user.lang)
                 rec.description_picking = product._get_description(rec.picking_id.picking_type_id)
         recs._check_manual_lines()
+        recs._check_serial_reserved_once()
         recs.filtered(lambda ml: ml.state == "done").product_id._update_orderpoints_qty_to_order()
         return recs
 
@@ -126,6 +164,8 @@ class StockMoveLine(models.Model):
         if {"quantity", "product_uom_id", "location_id", "location_dest_id"} & vals.keys():
             done_lines = self.filtered(lambda ml: ml.state == "done")
         res = super().write(vals)
+        if {"quantity", "lot_id", "location_id", "owner_id", "package_id", "product_id"} & vals.keys():
+            self._check_serial_reserved_once()
         done_lines.product_id._update_orderpoints_qty_to_order()
         return res
 
