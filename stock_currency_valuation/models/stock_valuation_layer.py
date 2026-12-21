@@ -99,6 +99,31 @@ class StockValuationLayer(models.Model):
         self.ensure_one()
         return bool(self.account_move_line_id and self.stock_valuation_layer_id and not self.quantity)
 
+    def _split_currency_lines(self, line_commands):
+        """Entry lines of a price difference with each currency on its own lines.
+
+        The main lines keep the company currency and carry no valuation currency. The valuation
+        currency goes on a pair of 0 balance lines, as purchase_stock does for its exchange
+        difference lines, so its sign does not have to follow the sign of the company currency.
+        """
+        self.ensure_one()
+        company_currency = self.company_id.currency_id
+        currency = self.valuation_currency_id
+        main_lines = [command[2] for command in line_commands if not company_currency.is_zero(command[2]["balance"])]
+        valuation_account = self.product_id.with_company(self.company_id).product_tmpl_id.get_product_accounts()[
+            "stock_valuation"
+        ]
+        lines = []
+        for vals in main_lines:
+            vals.update({"currency_id": currency.id, "amount_currency": 0.0})
+            lines.append((0, 0, vals))
+        if currency.is_zero(self.value_in_currency):
+            return lines
+        for vals in main_lines:
+            sign = 1 if vals["account_id"] == valuation_account.id else -1
+            lines.append((0, 0, dict(vals, balance=0.0, amount_currency=sign * self.value_in_currency)))
+        return lines
+
     def _get_bill_unit_price(self, aml):
         """Untaxed bill price after discount, in the product unit, as stock_account takes it."""
         return aml.product_uom_id._compute_price(aml._get_gross_unit_price(), self.product_id.uom_id)
