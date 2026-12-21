@@ -42,6 +42,27 @@ class TestBranchParentCostCurrency(TestBranchParentCostCommon):
         move._action_done()
         return move
 
+    def _deliver(self, company, warehouse, quantity):
+        move = (
+            self.env["stock.move"]
+            .with_company(company)
+            .create(
+                {
+                    "product_id": self.product.id,
+                    "location_id": warehouse.lot_stock_id.id,
+                    "location_dest_id": self.env.ref("stock.stock_location_customers").id,
+                    "product_uom": self.product.uom_id.id,
+                    "product_uom_qty": quantity,
+                    "picking_type_id": warehouse.out_type_id.id,
+                }
+            )
+        )
+        move._action_confirm()
+        move._action_assign()
+        move.picked = True
+        move._action_done()
+        return move
+
     def _costs_in_currency(self):
         return (
             round(self.product.with_company(self.parent).standard_price_in_currency, 2),
@@ -69,3 +90,13 @@ class TestBranchParentCostCurrency(TestBranchParentCostCommon):
         self.categ.with_company(self.parent).property_cost_method = "fifo"
         self._receive_in_currency(self.parent, self.parent_warehouse, 10, 1000.0, 1.0)
         self.assertEqual(self._costs_in_currency(), (1.0, 1.0))
+
+        # The branch holds 10 more units: the cost is still the parent's layers, 30 / 20 units,
+        # not the layers plus the branch's units priced at the last one
+        self._receive(self.branch, self.branch_warehouse, 10, 1000.0)
+        self._receive_in_currency(self.parent, self.parent_warehouse, 10, 2000.0, 2.0)
+        self.assertEqual(self._costs_in_currency(), (1.5, 1.5))
+
+        delivery = self._deliver(self.branch, self.branch_warehouse, 4)
+        self.assertAlmostEqual(delivery.value, 6000.0, places=2)
+        self.assertAlmostEqual(delivery.value_in_currency, 6.0, places=2)
