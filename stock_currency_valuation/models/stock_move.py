@@ -13,6 +13,9 @@ class StockMove(models.Model):
         # TODO: pude fallar si los lotes de un mismo producto tiene diferentes costos
         self.ensure_one()
         price_units = super()._get_price_unit()
+        if self.origin_returned_move_id and self.origin_returned_move_id.sudo().stock_valuation_layer_ids:
+            # a return comes back at the value it left with, not at the purchase price
+            return price_units
         for index in price_units.items():
             if (
                 self.picking_id.currency_rate
@@ -139,23 +142,7 @@ class StockMove(models.Model):
         precision = self.env["decimal.precision"].precision_get("Product Price")
         # If the move is a return, use the original move's price unit.
         if self.origin_returned_move_id and self.origin_returned_move_id.sudo().stock_valuation_layer_ids:
-            layers = self.origin_returned_move_id.sudo().stock_valuation_layer_ids
-            # dropshipping create additional positive svl to make sure there is no impact on the stock valuation
-            # We need to remove them from the computation of the price unit.
-            if (
-                self.origin_returned_move_id._is_dropshipped()
-                or self.origin_returned_move_id._is_dropshipped_returned()
-            ):
-                layers = layers.filtered(
-                    lambda l: float_compare(l.value, 0, precision_rounding=l.product_id.uom_id.rounding) <= 0
-                )
-            layers |= layers.stock_valuation_layer_ids
-            quantity = sum(layers.mapped("quantity"))
-            return (
-                sum(layers.mapped("value_in_currency")) / quantity
-                if not float_is_zero(quantity, precision_rounding=layers.uom_id.rounding)
-                else 0
-            )
+            return self._get_origin_currency_price_unit()
         # Like purchase_stock does in company currency, a purchase line price is used as is, even when it is zero.
         if (
             float_is_zero(price_unit, precision)
@@ -164,6 +151,23 @@ class StockMove(models.Model):
         ):
             return default
         return price_unit
+
+    def _get_origin_currency_price_unit(self):
+        """Unit cost in valuation currency the returned move left or came in with, like _get_price_unit in company currency."""
+        self.ensure_one()
+        origin_move = self.origin_returned_move_id.sudo()
+        layers = origin_move.stock_valuation_layer_ids
+        # dropshipping create additional positive svl to make sure there is no impact on the stock valuation
+        # We need to remove them from the computation of the price unit.
+        if origin_move._is_dropshipped() or origin_move._is_dropshipped_returned():
+            layers = layers.filtered(
+                lambda l: float_compare(l.value, 0, precision_rounding=l.product_id.uom_id.rounding) <= 0
+            )
+        layers |= layers.stock_valuation_layer_ids
+        quantity = sum(layers.mapped("quantity"))
+        if float_is_zero(quantity, precision_rounding=self.product_id.uom_id.rounding):
+            return 0
+        return sum(layers.mapped("value_in_currency")) / quantity
 
     def _is_unpriced_receipt(self):
         """Incoming move without purchase line nor price: stock_account values it at the current cost."""

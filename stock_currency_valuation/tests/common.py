@@ -35,6 +35,18 @@ def receive_purchase(env, product, quantity, price_unit, currency, currency_rate
     return order
 
 
+def return_picking(env, picking, quantity, currency_rate=0.0):
+    """Devuelve `quantity` de un picking hecho y valida la devolucion, opcionalmente con cotizacion manual."""
+    wizard = env["stock.return.picking"].with_context(active_id=picking.id, active_model="stock.picking").create({})
+    wizard.product_return_moves.quantity = quantity
+    returned = wizard._create_return()
+    returned.currency_rate = currency_rate
+    returned.move_ids.quantity = quantity
+    returned.move_ids.picked = True
+    returned.button_validate()
+    return returned
+
+
 def bill_with_price_difference(env, product):
     """OC en USD sin IVA 10 x 52,02, salen 4, factura 10 x 46 con IVA 21%."""
     tax = env["account.tax"].create(

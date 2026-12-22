@@ -60,18 +60,22 @@ class StockValuationLayer(models.Model):
                     rec.value_in_currency = (
                         rec.product_id.with_company(rec.company_id.id).standard_price_in_currency * rec.quantity
                     )
+                elif (
+                    rec.quantity
+                    and rec.move_is_return()
+                    and any(
+                        rec.stock_move_id.origin_returned_move_id.sudo().stock_valuation_layer_ids.mapped(
+                            "value_in_currency"
+                        )
+                    )
+                ):
+                    # Like stock_account in company currency: a return comes back at the value it left with,
+                    # from a customer or from a vendor.
+                    rec.value_in_currency = rec.stock_move_id._get_origin_currency_price_unit() * rec.quantity
                 elif rec.stock_move_id and rec.stock_move_id._is_returned(valued_type="in"):
-                    # Si es una devolucion y existe el movimiento de origen
-                    # el valor de avco sale del mov de origen sino sale de producto
-                    if rec.stock_move_id.origin_returned_move_id:
-                        unit_cost_in_currency = (
-                            rec.stock_move_id.origin_returned_move_id.stock_valuation_layer_ids.unit_cost_in_currency
-                        )
-                        rec.value_in_currency = unit_cost_in_currency * rec.quantity
-                    else:
-                        rec.value_in_currency = (
-                            rec.product_id.with_company(rec.company_id.id).standard_price_in_currency * rec.quantity
-                        )
+                    rec.value_in_currency = (
+                        rec.product_id.with_company(rec.company_id.id).standard_price_in_currency * rec.quantity
+                    )
                 elif rec.manual_currency_rate:
                     rec.value_in_currency = rec.value * rec.manual_currency_rate
                 else:
