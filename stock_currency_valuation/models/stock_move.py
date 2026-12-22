@@ -29,6 +29,9 @@ class StockMove(models.Model):
         layer = self.env["stock.valuation.layer"].browse(svl_id)
         if layer.valuation_currency_id:
             for am_vals in am_vals_list:
+                if layer._is_price_difference():
+                    am_vals["line_ids"] = layer._split_currency_lines(am_vals["line_ids"])
+                    continue
                 for line_id in am_vals["line_ids"]:
                     # 0 for native exchange difference lines: the main lines carry the amount
                     sign = self.company_id.currency_id.compare_amounts(line_id[2]["balance"], 0.0)

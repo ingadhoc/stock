@@ -50,5 +50,16 @@ def bill_with_price_difference(env, product):
     return bill
 
 
+def bill_receipt(env, order, price_unit, currency_rate):
+    """Factura de lo recibido a otro precio y con su propia cotizacion (moneda de la compañia por unidad)."""
+    order.action_create_invoice()
+    bill = order.invoice_ids
+    bill.invoice_date = fields.Date.today()
+    bill.invoice_line_ids.write({"price_unit": price_unit, "tax_ids": [(5,)]})
+    bill.invoice_currency_rate = 1.0 / currency_rate
+    bill.action_post()
+    return bill
+
+
 def has_purchase_journal(env):
     return bool(env["account.journal"].search([("type", "=", "purchase"), ("company_id", "=", env.company.id)]))
