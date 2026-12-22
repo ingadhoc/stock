@@ -74,3 +74,18 @@ class TestDeliveryAndReturn(TestStockCurrencyValuationCommon):
         self.assertEqual(product.qty_available, 17)
         self.assertAlmostEqual(product.total_value_in_currency, 25.65, places=2)
         self.assertAlmostEqual(product.standard_price_in_currency, 1.51, places=2)
+
+    def test_goods_received_again_after_a_vendor_return(self):
+        """Received, sent back to the vendor and received again: valued as the purchase
+        (USD 30), like the core, not at the average they went out with (USD 20)."""
+        self._purchase_receipt(qty=10, price_unit=1000, inverse_rate=self.INVERSE_D1, date_str=self.DAY_1)
+        receipt, _move = self._purchase_receipt(
+            qty=10, price_unit=3000, inverse_rate=self.INVERSE_D1, date_str=self.DAY_1
+        )
+        vendor_return, out_move = self._return(receipt, qty=10, date_str=self.DAY_1)
+        self.assertAlmostEqual(out_move.value_in_currency, 20, places=2)
+
+        _picking, move = self._return(vendor_return, qty=10, date_str=self.DAY_1)
+
+        self.assertAlmostEqual(move.value, 30000, places=2)
+        self.assertAlmostEqual(move.value_in_currency, 30, places=2)

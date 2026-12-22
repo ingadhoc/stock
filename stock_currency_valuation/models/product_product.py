@@ -225,7 +225,7 @@ class productProduct(models.Model):
                 last_in = self._get_last_in(at_date)
                 last_in_qty = last_in._get_valued_qty() if last_in else 0
                 if last_in_qty:
-                    return quantity * last_in.value_in_currency / last_in_qty
+                    return quantity * last_in._get_layer_value_in_currency() / last_in_qty
             return quantity * self.standard_price_in_currency
 
         fifo_cost = 0
@@ -234,7 +234,7 @@ class productProduct(models.Model):
         while quantity > 0 and fifo_stack:
             move = fifo_stack.pop(0)
             last_move = move
-            move_value = move.value_in_currency
+            move_value = move._get_layer_value_in_currency()
             if qty_on_first_move:
                 valued_qty = move._get_valued_qty()
                 in_qty = qty_on_first_move
@@ -254,7 +254,7 @@ class productProduct(models.Model):
         # Same extrapolation as the core when more quantity is required than available
         if quantity > 0:
             if last_move and last_move.quantity:
-                fifo_cost += quantity * (last_move.value_in_currency / last_move.quantity)
+                fifo_cost += quantity * (last_move._get_layer_value_in_currency() / last_move.quantity)
             else:
                 fifo_cost += quantity * self.standard_price_in_currency
         return fifo_cost
@@ -432,7 +432,7 @@ class productProduct(models.Model):
                         )
                     elif last_in := product._get_last_in():
                         if last_in_qty := last_in._get_valued_qty():
-                            new_price_in_currency = last_in.value_in_currency / last_in_qty
+                            new_price_in_currency = last_in._get_layer_value_in_currency() / last_in_qty
                     if new_price_in_currency is not None:
                         product.with_context(
                             disable_auto_revaluation=True
