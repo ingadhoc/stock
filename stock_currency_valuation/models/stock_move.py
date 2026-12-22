@@ -7,6 +7,7 @@ from odoo.fields import Domain
 class StockMove(models.Model):
     _inherit = "stock.move"
 
+<<<<<<< 6287a4b9f910cb7cf0f4133ea531b891430da39f
     valuation_currency_id = fields.Many2one(
         related="product_id.valuation_currency_id",
     )
@@ -24,6 +25,44 @@ class StockMove(models.Model):
     standard_price_in_currency = fields.Float(
         compute="_compute_standard_price_in_currency",
     )
+||||||| 65d81a7d49893348ff0ce8e8b658a968ee8fd9bf
+    def _get_price_unit(self):
+        # Esto modifica el precio moneda de la compañia basandose en el valor la cotizacoin
+        # del dolar agregado en el picking.
+        # TODO: pude fallar si los lotes de un mismo producto tiene diferentes costos
+        self.ensure_one()
+        price_units = super()._get_price_unit()
+        for index in price_units.items():
+            if (
+                self.picking_id.currency_rate
+                and self.purchase_line_id.order_id.currency_id == self.picking_id.valuation_currency_id
+            ):
+                # Use _get_gross_price_unit() so that UoM conversion (e.g. Box→Unit)
+                # and discounts are already applied; then divide by currency_rate
+                # to get the price in company currency per reference UoM.
+                price_units[index[0]] = self.purchase_line_id._get_gross_price_unit() / self.picking_id.currency_rate
+        return price_units
+=======
+    def _get_price_unit(self):
+        # Esto modifica el precio moneda de la compañia basandose en el valor la cotizacoin
+        # del dolar agregado en el picking.
+        # TODO: pude fallar si los lotes de un mismo producto tiene diferentes costos
+        self.ensure_one()
+        price_units = super()._get_price_unit()
+        if self.origin_returned_move_id and self.origin_returned_move_id.sudo().stock_valuation_layer_ids:
+            # a return comes back at the value it left with, not at the purchase price
+            return price_units
+        for index in price_units.items():
+            if (
+                self.picking_id.currency_rate
+                and self.purchase_line_id.order_id.currency_id == self.picking_id.valuation_currency_id
+            ):
+                # Use _get_gross_price_unit() so that UoM conversion (e.g. Box→Unit)
+                # and discounts are already applied; then divide by currency_rate
+                # to get the price in company currency per reference UoM.
+                price_units[index[0]] = self.purchase_line_id._get_gross_price_unit() / self.picking_id.currency_rate
+        return price_units
+>>>>>>> 025a090f54faeb6a5b858ef48afeba6fac86bb24
 
     @api.depends("product_id.standard_price_in_currency")
     def _compute_standard_price_in_currency(self):
@@ -47,6 +86,7 @@ class StockMove(models.Model):
         for move in self:
             move.value_manual_in_currency = move.value_in_currency
 
+<<<<<<< 6287a4b9f910cb7cf0f4133ea531b891430da39f
     def _get_inventory_value_in_currency(self):
         """What the move contributes to the inventory valuation IN THE SECONDARY currency.
 
@@ -97,6 +137,79 @@ class StockMove(models.Model):
         if "purchase_line_id" not in self._fields:
             return False
         order = self.purchase_line_id.order_id
+||||||| 65d81a7d49893348ff0ce8e8b658a968ee8fd9bf
+        po_line = self.purchase_line_id
+        if po_line and po_line.order_id.currency_id == self.picking_id.valuation_currency_id:
+            # Use the PO line price directly in secondary currency (with discount and
+            # UoM-converted by _get_gross_price_unit), so the AVCO update is consistent with the SVL.
+            price_unit = po_line._get_gross_price_unit()
+        else:
+            # PO line price with discount, like the layer, when it is in company currency
+            amount = (
+                po_line._get_gross_price_unit()
+                if po_line and po_line.order_id.currency_id == self.company_id.currency_id
+                else self.price_unit
+            )
+            if self.picking_id.currency_rate:
+                # same manual rate the layer is valued with (manual_currency_rate)
+                price_unit = amount * self.picking_id.currency_rate
+            else:
+                price_unit = currency_id._convert(
+                    from_amount=amount,
+                    to_currency=self.product_id.with_company(self.company_id.id).categ_id.valuation_currency_id,
+                    company=self.company_id,
+                    date=fields.date.today(),
+                )
+        precision = self.env["decimal.precision"].precision_get("Product Price")
+        # If the move is a return, use the original move's price unit.
+        if self.origin_returned_move_id and self.origin_returned_move_id.sudo().stock_valuation_layer_ids:
+            layers = self.origin_returned_move_id.sudo().stock_valuation_layer_ids
+            # dropshipping create additional positive svl to make sure there is no impact on the stock valuation
+            # We need to remove them from the computation of the price unit.
+            if (
+                self.origin_returned_move_id._is_dropshipped()
+                or self.origin_returned_move_id._is_dropshipped_returned()
+            ):
+                layers = layers.filtered(
+                    lambda l: float_compare(l.value, 0, precision_rounding=l.product_id.uom_id.rounding) <= 0
+                )
+            layers |= layers.stock_valuation_layer_ids
+            quantity = sum(layers.mapped("quantity"))
+            return (
+                sum(layers.mapped("value_in_currency")) / quantity
+                if not float_is_zero(quantity, precision_rounding=layers.uom_id.rounding)
+                else 0
+            )
+        # Like purchase_stock does in company currency, a purchase line price is used as is, even when it is zero.
+=======
+        po_line = self.purchase_line_id
+        if po_line and po_line.order_id.currency_id == self.picking_id.valuation_currency_id:
+            # Use the PO line price directly in secondary currency (with discount and
+            # UoM-converted by _get_gross_price_unit), so the AVCO update is consistent with the SVL.
+            price_unit = po_line._get_gross_price_unit()
+        else:
+            # PO line price with discount, like the layer, when it is in company currency
+            amount = (
+                po_line._get_gross_price_unit()
+                if po_line and po_line.order_id.currency_id == self.company_id.currency_id
+                else self.price_unit
+            )
+            if self.picking_id.currency_rate:
+                # same manual rate the layer is valued with (manual_currency_rate)
+                price_unit = amount * self.picking_id.currency_rate
+            else:
+                price_unit = currency_id._convert(
+                    from_amount=amount,
+                    to_currency=self.product_id.with_company(self.company_id.id).categ_id.valuation_currency_id,
+                    company=self.company_id,
+                    date=fields.date.today(),
+                )
+        precision = self.env["decimal.precision"].precision_get("Product Price")
+        # If the move is a return, use the original move's price unit.
+        if self.origin_returned_move_id and self.origin_returned_move_id.sudo().stock_valuation_layer_ids:
+            return self._get_origin_currency_price_unit()
+        # Like purchase_stock does in company currency, a purchase line price is used as is, even when it is zero.
+>>>>>>> 025a090f54faeb6a5b858ef48afeba6fac86bb24
         if (
             not order
             or order.currency_id == self.company_id.currency_id
@@ -105,6 +218,7 @@ class StockMove(models.Model):
             return False
         return not self._get_value_from_account_move(self._get_valued_qty())["quantity"]
 
+<<<<<<< 6287a4b9f910cb7cf0f4133ea531b891430da39f
     def _convert_to_valuation_currency(self, amount):
         """Convert an amount in company currency of this incoming move to the valuation
         currency, at the rate its receipt is valued at.
@@ -113,6 +227,30 @@ class StockMove(models.Model):
         purchase order in the valuation currency (see ``_is_valued_from_foreign_quotation``).
         Otherwise, the rate of the move date.
         """
+||||||| 65d81a7d49893348ff0ce8e8b658a968ee8fd9bf
+    def _is_unpriced_receipt(self):
+        """Incoming move without purchase line nor price: stock_account values it at the current cost."""
+=======
+    def _get_origin_currency_price_unit(self):
+        """Unit cost in valuation currency the returned move left or came in with, like _get_price_unit in company currency."""
+        self.ensure_one()
+        origin_move = self.origin_returned_move_id.sudo()
+        layers = origin_move.stock_valuation_layer_ids
+        # dropshipping create additional positive svl to make sure there is no impact on the stock valuation
+        # We need to remove them from the computation of the price unit.
+        if origin_move._is_dropshipped() or origin_move._is_dropshipped_returned():
+            layers = layers.filtered(
+                lambda l: float_compare(l.value, 0, precision_rounding=l.product_id.uom_id.rounding) <= 0
+            )
+        layers |= layers.stock_valuation_layer_ids
+        quantity = sum(layers.mapped("quantity"))
+        if float_is_zero(quantity, precision_rounding=self.product_id.uom_id.rounding):
+            return 0
+        return sum(layers.mapped("value_in_currency")) / quantity
+
+    def _is_unpriced_receipt(self):
+        """Incoming move without purchase line nor price: stock_account values it at the current cost."""
+>>>>>>> 025a090f54faeb6a5b858ef48afeba6fac86bb24
         self.ensure_one()
         if self.picking_id.currency_rate and not self._is_valued_from_foreign_quotation():
             return amount * self.picking_id.currency_rate

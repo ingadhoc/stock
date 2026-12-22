@@ -261,6 +261,7 @@ class TestStockCurrencyValuationCommon(TransactionCase):
             )
             return quant, moves
 
+<<<<<<< 6287a4b9f910cb7cf0f4133ea531b891430da39f
     def _landed_cost(self, picking, amount, inverse_rate, date_str):
         with freeze_time(date_str):
             lc = self.env["stock.landed.cost"].create(
@@ -284,6 +285,47 @@ class TestStockCurrencyValuationCommon(TransactionCase):
             lc.button_validate()
             self.assertEqual(lc.state, "done")
             return lc
+||||||| 65d81a7d49893348ff0ce8e8b658a968ee8fd9bf
+def bill_with_price_difference(env, product):
+    """OC en USD sin IVA 10 x 52,02, salen 4, factura 10 x 46 con IVA 21%."""
+    tax = env["account.tax"].create(
+        {"name": "IVA 21% compras", "amount": 21.0, "type_tax_use": "purchase", "company_id": env.company.id}
+    )
+    order = receive_purchase(env, product, 10.0, 52.02, env.ref("base.USD"))
+    set_on_hand(env, product, 6.0)
+    order.action_create_invoice()
+    bill = order.invoice_ids
+    bill.invoice_date = fields.Date.today()
+    bill.invoice_line_ids.write({"price_unit": 46.0, "tax_ids": [(6, 0, tax.ids)]})
+    bill.action_post()
+    return bill
+=======
+def return_picking(env, picking, quantity, currency_rate=0.0):
+    """Devuelve `quantity` de un picking hecho y valida la devolucion, opcionalmente con cotizacion manual."""
+    wizard = env["stock.return.picking"].with_context(active_id=picking.id, active_model="stock.picking").create({})
+    wizard.product_return_moves.quantity = quantity
+    returned = wizard._create_return()
+    returned.currency_rate = currency_rate
+    returned.move_ids.quantity = quantity
+    returned.move_ids.picked = True
+    returned.button_validate()
+    return returned
+
+
+def bill_with_price_difference(env, product):
+    """OC en USD sin IVA 10 x 52,02, salen 4, factura 10 x 46 con IVA 21%."""
+    tax = env["account.tax"].create(
+        {"name": "IVA 21% compras", "amount": 21.0, "type_tax_use": "purchase", "company_id": env.company.id}
+    )
+    order = receive_purchase(env, product, 10.0, 52.02, env.ref("base.USD"))
+    set_on_hand(env, product, 6.0)
+    order.action_create_invoice()
+    bill = order.invoice_ids
+    bill.invoice_date = fields.Date.today()
+    bill.invoice_line_ids.write({"price_unit": 46.0, "tax_ids": [(6, 0, tax.ids)]})
+    bill.action_post()
+    return bill
+>>>>>>> 025a090f54faeb6a5b858ef48afeba6fac86bb24
 
     # ------------------------------------------------------------------
     # Helpers de aserción
