@@ -21,3 +21,4 @@ from . import test_delivery_slip_origin_description
 from . import test_template_free_qty
 from . import test_inventory_location_moves
 from . import test_product_is_storable_default
+from . import test_warehouse_company_access
