@@ -22,7 +22,7 @@
             <div t-if="single_line.lot_id or single_line.lot_name" t-out="single_line.lot_id.name or single_line.lot_name"/>
         </xpath>
         <xpath expr="//td[@t-if='barcode_col_exists']/span[@t-if='move.product_id and move.product_id.barcode']" position="after">
-            <span t-if="single_line.lot_id or single_line.lot_name" class="d-block mt-2" t-out="single_line.lot_id.name or single_line.lot_name" t-options="{'widget': 'barcode', 'humanreadable': 1, 'width': 400, 'height': 100, 'img_style': 'width:100%;height:35px;'}"/>
+            <span t-if="single_line.lot_id or single_line.lot_name" class="d-block mt-3" t-out="single_line.lot_id.name or single_line.lot_name" t-options="{'widget': 'barcode', 'humanreadable': 1, 'width': 400, 'height': 100, 'img_style': 'width:100%;height:35px;'}"/>
         </xpath>
     </template>
     <!-- v19 dropped the company layout from this report; restore it like the other stock reports -->
