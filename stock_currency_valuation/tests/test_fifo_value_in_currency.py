@@ -77,3 +77,19 @@ class TestFifoValueInCurrency(TestStockCurrencyValuationCommon):
 
         self._assert_almost(move.value, 1000.0)
         self._assert_almost(move.value_in_currency, 1.0)
+
+    def test_stock_received_before_the_secondary_currency(self):
+        """Layers received before the category had a secondary currency are worth the
+        conversion at their receipt, not zero."""
+        category = self.category.with_company(self.company)
+        category.valuation_currency_id = False
+        self._purchase_receipt(10, 1000.0, 1000.0, self.DAY_1)
+        category.valuation_currency_id = self.secondary_currency
+        self._purchase_receipt(10, 2600.0, 1300.0, self.DAY_2)
+
+        with freeze_time(self.DAY_3):
+            product = self._product()
+            product.invalidate_recordset(["avg_cost_in_currency", "total_value_in_currency"])
+            self._assert_almost(product.total_value_in_currency, 30.0)
+            _picking, delivery = self._delivery(5, self.DAY_3)
+        self._assert_almost(delivery.value_in_currency, 5.0)
