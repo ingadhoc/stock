@@ -254,9 +254,9 @@ class ResCompany(models.Model):
             unattributed = [share for share in product_vals if not share.get("product_id")]
             if unattributed:
                 unattributed[0]["amount_currency"] = residual
-                return product_vals
+                return self._split_opposite_sign_vals(product_vals)
             if currency.is_zero(residual):
-                return product_vals
+                return self._split_opposite_sign_vals(product_vals)
         shares = [share for share in product_vals if share.get("amount_currency")]
         if not shares:
             return product_vals
@@ -266,4 +266,21 @@ class ResCompany(models.Model):
         if not currency.is_zero(leftover):
             largest = max(shares, key=lambda share: abs(share["amount_currency"]))
             largest["amount_currency"] = currency.round(largest["amount_currency"] + leftover)
-        return product_vals
+        return self._split_opposite_sign_vals(product_vals)
+
+    def _split_opposite_sign_vals(self, product_vals):
+        """Book apart the secondary amount of a line that goes against its balance.
+
+        A product can be worth more in company currency and less in the secondary one (stock
+        renewed at a lower price and a higher rate), and a journal item cannot hold amounts
+        of opposite sign: the secondary one goes on its own line, with no balance.
+        """
+        res = []
+        for vals in product_vals:
+            amount_currency = vals.get("amount_currency") or 0.0
+            if amount_currency * (vals["debit"] - vals["credit"]) < 0:
+                res.append(dict(vals, amount_currency=0.0))
+                res.append(dict(vals, debit=0.0, credit=0.0))
+            else:
+                res.append(vals)
+        return res

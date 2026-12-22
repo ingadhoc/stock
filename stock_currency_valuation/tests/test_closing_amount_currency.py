@@ -187,3 +187,32 @@ class TestClosingAmountCurrency(TestStockCurrencyValuationCommon):
             line = entry.line_ids.filtered(lambda line, product=product: line.product_id == product)
             self.assertEqual(len(line), 1)
             self._assert_almost(line.amount_currency, 100.0, msg=f"Secondary amount of {product.name}")
+
+    def test_product_worth_more_in_company_currency_and_less_in_the_secondary(self):
+        """The stock is renewed at a lower price in the secondary currency and a higher rate:
+        +20000 in company currency and -20 in the secondary one. The closing books both."""
+        self._purchase_receipt(10, 10000.0, 1000.0, self.DAY_1)
+        self._close().action_post()
+        self._delivery(10, self.DAY_2)
+        self._purchase_receipt(10, 12000.0, 1500.0, self.DAY_3)
+        first_product = self.product
+        second_product = self.env["product.product"].create(
+            {
+                "name": "Producto Q",
+                "is_storable": True,
+                "categ_id": self.category.id,
+                "uom_id": self.uom_unit.id,
+            }
+        )
+        self.product = second_product
+        self._purchase_receipt(10, 15000.0, 1500.0, self.DAY_3)
+        self.product = first_product
+
+        entry = self._close()
+        entry.action_post()
+
+        self._assert_balanced_per_currency(entry)
+        for product, balance, amount_currency in ((first_product, 20000.0, -20.0), (second_product, 150000.0, 100.0)):
+            lines = entry.line_ids.filtered(lambda line, product=product: line.product_id == product)
+            self._assert_almost(sum(lines.mapped("balance")), balance)
+            self._assert_almost(sum(lines.mapped("amount_currency")), amount_currency)
