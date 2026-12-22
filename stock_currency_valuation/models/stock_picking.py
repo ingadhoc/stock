@@ -10,7 +10,7 @@ class StockPicking(models.Model):
         compute="_compute_valuation_currency_id",
     )
     inverse_currency_rate = fields.Float(
-        string="Cotizacion",
+        string="Exchange Rate",
         compute="_compute_inverse_currency_rate",
         inverse="_inverse_currency_rate",
         help="If no rate is defined, the rate of the confirmation date is used.",

@@ -12,7 +12,7 @@ class StockLandedCost(models.Model):
         help="If no rate is defined, the rate of the confirmation date is used.",
     )
     inverse_currency_rate = fields.Float(
-        string="Cotizacion",
+        string="Exchange Rate",
         compute="_compute_inverse_currency_rate",
         inverse="_inverse_currency_rate",
     )
