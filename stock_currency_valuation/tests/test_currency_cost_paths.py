@@ -1,7 +1,7 @@
 from odoo import fields
 from odoo.tests.common import TransactionCase, tagged
 
-from .common import bill_with_price_difference, has_purchase_journal, receive_purchase, set_on_hand
+from .common import bill_with_price_difference, has_purchase_journal, receive_purchase, return_picking, set_on_hand
 
 
 @tagged("post_install", "-at_install")
@@ -189,3 +189,32 @@ class TestCurrencyCostPaths(TransactionCase):
 
         self.assertAlmostEqual(order.picking_ids.move_ids.stock_valuation_layer_ids.value_in_currency, 900.0, places=2)
         self.assertAlmostEqual(product.standard_price_in_currency, 90.0, places=2)
+
+    def test_return_of_a_purchase_return_keeps_currency_cost(self):
+        """Lo que vuelve del proveedor entra con los pesos y el costo en moneda con que salio."""
+        usd = self.env.ref("base.USD")
+        if self.company.currency_id == usd:
+            self.skipTest("Con la compañia en USD no hay cotizacion")
+        rate = self.env["res.currency.rate"].create(
+            {"currency_id": usd.id, "rate": 1 / 1450, "name": fields.Date.today(), "company_id": self.company.id}
+        )
+        # sin cotizacion en el picking de la vuelta, y con la que toma de la factura o se carga a mano
+        for back_rate in (0.0, 1 / 1400):
+            with self.subTest(back_rate=back_rate):
+                rate.rate = 1 / 1450
+                product = self._new_product("Producto devuelto dos veces")
+                order = receive_purchase(self.env, product, 10.0, 100.0, usd)
+                vendor_return = return_picking(self.env, order.picking_ids, 4.0)
+                out_layer = vendor_return.move_ids.stock_valuation_layer_ids
+                self.assertAlmostEqual(out_layer.value_in_currency, -400.0, places=2)
+
+                # la cotizacion del dia cambia antes de que vuelva la mercaderia
+                rate.rate = 1 / 1400
+                back = return_picking(self.env, vendor_return, 4.0, currency_rate=back_rate)
+
+                in_layer = back.move_ids.stock_valuation_layer_ids
+                self.assertAlmostEqual(in_layer.value, -out_layer.value, places=2)
+                self.assertAlmostEqual(in_layer.value_in_currency, 400.0, places=2)
+                self.assertAlmostEqual(product.standard_price_in_currency, 100.0, places=2)
+                layers = self.env["stock.valuation.layer"].search([("product_id", "=", product.id)])
+                self.assertAlmostEqual(sum(layers.mapped("value_in_currency")), 1000.0, places=2)
