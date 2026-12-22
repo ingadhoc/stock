@@ -3,8 +3,8 @@ from odoo.tests import TransactionCase, tagged
 
 @tagged("post_install", "-at_install")
 class TestOutSvlZeroLotUom(TransactionCase):
-    """Salida en gramos de un producto en kg valorizado por lote: un lote que
-    redondea a 0 kg no debe romper la validación con `float division by zero`.
+    """Delivery in grams of a product in kg valuated by lot: a lot that rounds
+    to 0 kg must not break the validation with `float division by zero`.
     """
 
     @classmethod
