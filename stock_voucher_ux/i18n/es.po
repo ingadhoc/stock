@@ -51,6 +51,18 @@ msgstr "El número de remito %s excede el rango especificado en el CAI. Actualic
 #. module: stock_voucher_ux
 #. odoo-python
 #: code:addons/stock_voucher_ux/controllers/main.py:0
+msgid "The delivery slip could not be generated with its numbers, so no number was assigned. Please print it again."
+msgstr "No se pudo generar el remito con sus números, así que no se asignó ninguno. Vuelva a imprimirlo."
+
+#. module: stock_voucher_ux
+#. odoo-python
+#: code:addons/stock_voucher_ux/models/stock_picking.py:0
+msgid "The delivery slip of %s needs more sheets each time its numbers are printed, so no number was assigned. Please review the report template."
+msgstr "El remito de %s necesita más hojas cada vez que se imprimen sus números, así que no se asignó ninguno. Revise la plantilla del reporte."
+
+#. module: stock_voucher_ux
+#. odoo-python
+#: code:addons/stock_voucher_ux/controllers/main.py:0
 msgid "This PDF mixes transfers that get a pre-printed delivery slip number with others that do not get one. Print these separately: %(names)s"
 msgstr "Este PDF mezcla entregas que reciben número de remito preimpreso con otras que no lo reciben. Imprima estas por separado: %(names)s"
 
