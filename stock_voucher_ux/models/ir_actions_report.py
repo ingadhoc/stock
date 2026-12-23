@@ -45,6 +45,14 @@ class IrActionsReport(models.Model):
                 if product.barcode:
                     product_identifiers.add(product.barcode.lower().strip())
 
+        # The numbers printed on the sheet must not be taken for a quantity or a product code.
+        # A number without prefix is left: it could be a real quantity.
+        numbers = [
+            re.compile(r"\s*".join(map(re.escape, name.lower())))
+            for name in picking.voucher_ids.mapped("name")
+            if name and not name.isdigit()
+        ]
+
         pages_with_products = 0
 
         for page_num in range(len(pdf_reader.pages)):
@@ -54,6 +62,8 @@ class IrActionsReport(models.Model):
                 if not text:
                     continue
                 text_lower = text.lower()
+                for number in numbers:
+                    text_lower = number.sub(" ", text_lower)
                 if product_identifiers and any(pid in text_lower for pid in product_identifiers):
                     has_products = True
                 else:
