@@ -108,7 +108,7 @@ Walkthrough numérico combinado para validar el comportamiento de `standard_pric
 | `test_purchase_value_in_currency.py` | Compras: valor en moneda desde la factura o la orden, factura en otra moneda, facturación parcial, cotización manual en compras en la moneda de valuación, recepción antes de una factura de fecha anterior. |
 | `test_receipt_before_bill.py` | Recepción sin facturar de una orden en una tercera moneda: usa la cotización del remito. |
 | `test_fifo_value_in_currency.py` | FIFO: cada capa conserva su valor en moneda, las salidas consumen las más viejas, los quants coinciden con el producto, y un producto compartido entre compañías se convierte a la tasa. |
-| `test_correction_in_currency.py` | Recálculo hacia atrás de 20 en promedio, FIFO y estándar: el valor en moneda de las salidas posteriores lo sigue. |
+| `test_correction_in_currency.py` | Recálculo hacia atrás de 20 en promedio, FIFO y estándar: el valor en moneda de las salidas posteriores lo sigue. En FIFO, corregir una moneda no mueve la otra. |
 | `test_manual_value_in_currency.py` | Un ajuste manual del valor en moneda llega al movimiento y al recálculo. |
 | `test_move_adjustment_default.py` | Default de un `product.value` sobre un movimiento sin importe. |
 | `test_previous_value_in_currency.py` | `previous_value_in_currency` y `delta_in_currency` de `product.value`. |
@@ -118,8 +118,9 @@ Walkthrough numérico combinado para validar el comportamiento de `standard_pric
 | `test_inert_without_valuation_currency.py` | Sin ninguna categoría con moneda secundaria, el módulo no cambia nada. |
 | `test_entry_amount_currency.py` | Importe en moneda en el asiento de un movimiento hacia o desde una ubicación con cuenta propia, y en el del landed cost. |
 | `test_price_difference_in_currency.py` | Diferencia de precio con costo estándar: con factura en la moneda de valuación sale también en moneda; con factura en pesos, como el core. |
-| `test_closing_amount_currency.py` | Cierre de la valuación: importe en moneda por producto, cuenta compartida con productos sin moneda, una línea que va en sentido contrario, cuadre en las dos monedas al centavo. |
+| `test_closing_amount_currency.py` | Cierre de la valuación: importe en moneda por producto, cuenta compartida con productos sin moneda, importe en moneda con los pesos ya cuadrados o en sentido contrario, cuadre en las dos monedas al centavo. |
 | `test_accrual_amount_currency.py` | Provisiones del cierre: compra en la moneda de valuación, en otra moneda, facturada sin recibir, reversión, cuenta compartida; venta entregada sin facturar y facturada sin entregar (requiere `sale_stock`). |
+| `test_cogs_amount_currency.py` | Costo de venta: importe en moneda en la línea de stock de la factura, antes y después de la entrega, FIFO, correcciones, período bloqueado, nota de crédito, cuenta con dos monedas (requiere `sale_stock`). |
 | `test_wizard_amount_currency.py` | Asistente de valorización: importe en moneda por línea y total. |
 | `test_replenishment_cost_average_in_currency.py` | Costo de reposición "promedio en moneda", con la regla de reposición sobre el importe convertido. |
 | `test_avco_report_uom.py` | El reporte de auditoría AVCO informa la cantidad en la unidad de referencia del producto. |

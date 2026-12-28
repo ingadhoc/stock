@@ -20,7 +20,7 @@ Values the inventory in a second currency, set per product category, alongside t
 #. **Value in currency** on stock moves, quants, value adjustments, the average cost report and the landed costs (original, additional and final cost).
 #. **Purchases.** A receipt from a purchase in the valuation currency takes the purchase amount, from the bill or, while not billed, from the order. The rate of the receipt can be typed by hand: it sets the company amount while the receipt is not billed; once billed, the bill rules. A purchase in another currency is converted with the rate of the receipt or, without it, at the bill date (the receipt date while not billed).
 #. **Outgoing moves** are valued at the cost in currency (standard and average) or at the layers they consume (FIFO), with a negative value as in company currency. A customer return comes back at the value it went out with.
-#. **Journal entries with amount in currency** on the stock valuation line of: moves to or from a location with its own valuation account, landed costs, the price difference of a standard cost product billed in the valuation currency, the inventory closing (one line per product) with its accruals, and the valuation wizard.
+#. **Journal entries with amount in currency** on the stock valuation line of: moves to or from a location with its own valuation account, landed costs, the cost of goods sold of the customer invoice (the expense line stays in company currency), the price difference of a standard cost product billed in the valuation currency, the inventory closing (one line per product) with its accruals, and the valuation wizard.
 #. **Replenishment:** adds the "Average Cost in Currency" replenishment base cost.
 
 Installation
@@ -51,7 +51,7 @@ Keep in mind:
 
 #. The inventory valuation report shows the company currency only.
 #. A stock valuation account shared by products valued in different currencies cannot state them all: its closing stays in company currency.
-#. Entries booked before installing the module carry no amount in currency.
+#. Entries booked before installing the module carry no amount in currency. The first full closing books what is missing, with no company amount.
 #. Changing the valuation currency of a category that already has stock is not supported.
 
 .. image:: https://odoo-community.org/website/image/ir.attachment/5784_f2813bd/datas
