@@ -2,10 +2,12 @@
 # For copyright and license notices, see __manifest__.py file in module root
 # directory
 ##############################################################################
+import html
 import io
-import re
+import json
 
-from odoo import models
+from odoo import _, models
+from odoo.exceptions import UserError
 from PyPDF2 import PdfFileReader
 
 
@@ -22,56 +24,47 @@ class IrActionsReport(models.Model):
         report = self.search([("report_name", "=", report_name)], limit=1)
         return report.copies if report else None
 
-    def _count_pages_with_products(self, pdf_reader, picking):
+    def _count_voucher_sheets(self, content, copies=1):
+        """Sheets of one copy of the PDF. All of them: each one uses a sheet of the pre-printed book."""
+        return max(1, len(PdfFileReader(io.BytesIO(content)).pages) // (copies or 1))
+
+    def _get_voucher_sheets(self, picking, content, copies, render):
+        """Numbers a pre-printed aeroo voucher needs, whatever the way it is printed.
+
+        :param content: the report without numbers
+        :param render: renders the report again and returns its content
         """
-        Cuenta las páginas que realmente contienen productos
-        analizando el contenido de texto de cada página.
-        Usa identificadores de producto (código interno, código de barras)
-        para la detección, de forma independiente del idioma.
-        """
-        move_lines = picking.move_line_ids
+        try:
+            sheets = self._count_voucher_sheets(content, copies)
+        except Exception:
+            # Not a PDF (like .doc): assign only 1 voucher
+            return 1
+        if not picking._can_assign_numbers():
+            return sheets
 
-        # Si no hay move_lines, usar move_ids como fallback
-        if not move_lines:
-            move_lines = picking.move_ids
-
-        # Recopilar identificadores de producto
-        product_identifiers = set()
-        for line in move_lines:
-            product = getattr(line, "product_id", None)
-            if product:
-                if product.default_code:
-                    product_identifiers.add(product.default_code.lower().strip())
-                if product.barcode:
-                    product_identifiers.add(product.barcode.lower().strip())
-
-        pages_with_products = 0
-
-        for page_num in range(len(pdf_reader.pages)):
+        def count_sheets():
+            numbered = render()
             try:
-                page = pdf_reader.pages[page_num]
-                text = page.extract_text()
-                if not text:
-                    continue
-                text_lower = text.lower()
-                if product_identifiers and any(pid in text_lower for pid in product_identifiers):
-                    has_products = True
-                else:
-                    # Fallback: patrón numérico genérico (independiente del idioma)
-                    has_products = bool(re.search(r"\b\d+[.,]\d+\b", text_lower))
+                return self._count_voucher_sheets(numbered, copies)
+            except Exception as error:
+                raise UserError(
+                    _(
+                        "The delivery slip could not be generated with its numbers, so no number was assigned.\n%s",
+                        self._get_report_error(numbered) or _("The report is not a PDF. Please print it again."),
+                    )
+                ) from error
 
-                if has_products:
-                    pages_with_products += 1
+        return picking._get_numbered_sheets(sheets, count_sheets)
 
-            except Exception:
-                # Si hay error extrayendo texto, asumimos que tiene productos
-                pages_with_products += 1
-
-        # Asegurar que al menos hay 1 página con productos
-        return max(1, pages_with_products)
+    def _get_report_error(self, content):
+        """Aeroo answers its errors as a document instead of raising them: get the message."""
+        try:
+            return json.loads(html.unescape(content.decode()))["data"]["message"]
+        except Exception:
+            return False
 
     def _get_deliveryslip_pages(self, report_name, pickings, pdf_content=None):
-        """Hojas con productos del remito de cada entrega, sin contar las copias."""
+        """Hojas del remito de cada entrega, sin contar las copias."""
         if not pickings:
             return {}
         if pdf_content is not None:
@@ -88,10 +81,7 @@ class IrActionsReport(models.Model):
         pages = {}
         for picking in pickings:
             try:
-                reader = PdfFileReader(io.BytesIO(streams[picking.id]))
-                pages[picking.id] = min(
-                    self._count_pages_with_products(reader, picking), int(len(reader.pages) / divisor)
-                )
+                pages[picking.id] = self._count_voucher_sheets(streams[picking.id], divisor)
             except Exception:
                 pages[picking.id] = 1
         return pages

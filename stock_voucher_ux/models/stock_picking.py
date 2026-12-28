@@ -2,6 +2,8 @@
 # For copyright and license notices, see __manifest__.py file in module root
 # directory
 ##############################################################################
+from contextlib import closing
+
 from odoo import _, api, fields, models
 from odoo.addons.web.controllers.utils import clean_action
 from odoo.exceptions import UserError
@@ -58,6 +60,46 @@ class StockPicking(models.Model):
             return
         self._check_voucher_cai_range(book, estimated_number_of_pages)
         return super().assign_numbers(estimated_number_of_pages, book)
+
+    def _get_numbered_sheets(self, sheets, count_sheets):
+        """Numbers a pre-printed voucher needs once they are printed on it.
+
+        The report prints every number on each sheet, so the numbers can push lines to
+        more sheets. ``sheets`` is the count without numbers; ``count_sheets`` renders the
+        voucher again and counts. The numbers it sees are rolled back: none is consumed.
+        """
+        self.ensure_one()
+        for _attempt in range(10):
+            with closing(self.env.cr.savepoint()):
+                self._simulate_voucher_numbers(sheets)
+                needed = count_sheets()
+            if needed <= sheets:
+                return sheets
+            sheets = needed
+        raise UserError(
+            _(
+                "The delivery slip of %s needs more sheets each time its numbers are printed, "
+                "so no number was assigned. Please review the report template.",
+                self.name,
+            )
+        )
+
+    def _simulate_voucher_numbers(self, quantity):
+        """The number is unique per book, and another print can be taking these same ones: the book
+        is not saved, it is only left in the cache for the templates that read it."""
+        sequence = self.book_id.sequence_id
+        sequence.invalidate_recordset(["number_next_actual"])
+        vouchers = self.env["stock.picking.voucher"].create(
+            [
+                {
+                    "name": sequence.get_next_char(sequence.number_next_actual + index * sequence.number_increment),
+                    "picking_id": self.id,
+                }
+                for index in range(quantity)
+            ]
+        )
+        self.env.flush_all()
+        self.env.cache.update(vouchers, vouchers._fields["book_id"], [self.book_id.id] * quantity)
 
     def _check_voucher_cai_range(self, book, estimated_number_of_pages):
         """No numerar por encima del tope del CAI (``sequence_to``)."""
