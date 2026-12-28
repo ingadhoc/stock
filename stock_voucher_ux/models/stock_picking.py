@@ -69,7 +69,7 @@ class StockPicking(models.Model):
         voucher again and counts. The numbers it sees are rolled back: none is consumed.
         """
         self.ensure_one()
-        for _attempt in range(5):
+        for _attempt in range(10):
             with closing(self.env.cr.savepoint()):
                 self._simulate_voucher_numbers(sheets)
                 needed = count_sheets()
@@ -85,19 +85,21 @@ class StockPicking(models.Model):
         )
 
     def _simulate_voucher_numbers(self, quantity):
+        """The number is unique per book, and another print can be taking these same ones: the book
+        is not saved, it is only left in the cache for the templates that read it."""
         sequence = self.book_id.sequence_id
         sequence.invalidate_recordset(["number_next_actual"])
-        self.env["stock.picking.voucher"].create(
+        vouchers = self.env["stock.picking.voucher"].create(
             [
                 {
                     "name": sequence.get_next_char(sequence.number_next_actual + index * sequence.number_increment),
-                    "book_id": self.book_id.id,
                     "picking_id": self.id,
                 }
                 for index in range(quantity)
             ]
         )
         self.env.flush_all()
+        self.env.cache.update(vouchers, vouchers._fields["book_id"], [self.book_id.id] * quantity)
 
     def _check_voucher_cai_range(self, book, estimated_number_of_pages):
         """No numerar por encima del tope del CAI (``sequence_to``)."""

@@ -81,7 +81,8 @@ class TestRemitoNumberedSheets(HttpCase):
         )
 
     def _download(self, layout):
-        """``layout``: quantity of numbers -> (sheets with products, empty sheets), or None if it fails."""
+        """``layout``: quantity of numbers -> (sheets with products, empty sheets), or None if it is not
+        a PDF. It can also raise, as a template does."""
 
         def _render_aeroo(report, report_ref, docids, data=None):
             picking = report.env["stock.picking"].browse(docids)
@@ -152,6 +153,18 @@ class TestRemitoNumberedSheets(HttpCase):
         self.assertEqual(self._print_and_assign(lambda numbers: (6, 1)), 7)
         self._assert_numbers(6)
 
+    def test_empty_sheet_with_numbers_without_prefix(self):
+        """ "00003253,00003254" is not a quantity: the sheet is still empty."""
+        self.sequence.prefix = False
+        self.assertEqual(self._print_and_assign(lambda numbers: (6, 1)), 7)
+        self.assertEqual(len(self.picking.voucher_ids), 6)
+
+    def test_numbers_that_settle_slowly(self):
+        """A long voucher needs several rounds, each one adding fewer sheets."""
+        needed = {0: 37, 37: 50, 50: 55, 55: 58, 58: 62, 62: 65, 65: 65}
+        self._print_and_assign(lambda numbers: (needed[numbers], 0))
+        self._assert_numbers(65)
+
     def test_numbers_that_fill_the_empty_sheet(self):
         """The sheet was empty without numbers, but the numbers push lines to it."""
         self.assertEqual(self._print_and_assign(lambda numbers: (7, 0) if numbers else (6, 1)), 7)
@@ -160,7 +173,43 @@ class TestRemitoNumberedSheets(HttpCase):
     def test_failed_count_assigns_nothing(self):
         """The voucher is printed without numbers, but fails with them."""
         response = self._download(lambda numbers: None if numbers else (2, 0))
+        self._assert_nothing_numbered(response, "The report is not a PDF")
+
+    def test_template_error_is_shown(self):
+        """A template that only stands one number: the user has to see what fails in it."""
+
+        def layout(numbers):
+            if numbers > 1:
+                raise ValueError("Expected singleton: stock.picking.voucher")
+            return 2, 0
+
+        response = self._download(layout)
         self._assert_nothing_numbered(response, "could not be generated with its numbers")
+        self.assertIn("Expected singleton: stock.picking.voucher", response.text)
+
+    def test_count_while_someone_else_takes_the_same_numbers(self):
+        """Counting must not collide with a print of the same book that already took those numbers."""
+        other = self.env["stock.picking"].create(
+            {
+                "picking_type_id": self.picking.picking_type_id.id,
+                "location_id": self.picking.location_id.id,
+                "location_dest_id": self.picking.location_dest_id.id,
+                "book_id": self.book.id,
+            }
+        )
+        self.env["stock.picking.voucher"].create(
+            {"name": "0017-00003253", "book_id": self.book.id, "picking_id": other.id}
+        )
+        seen = []
+
+        def count_sheets():
+            seen.append(self.picking.voucher_ids.mapped("name"))
+            self.assertEqual(self.picking.voucher_ids.book_id, self.book, "A template can read the book.")
+            return 2
+
+        self.assertEqual(self.picking._get_numbered_sheets(2, count_sheets), 2)
+        self.assertEqual(seen, [["0017-00003253", "0017-00003254"]])
+        self.assertFalse(self.picking.voucher_ids)
 
     def test_sheets_that_never_settle_assign_nothing(self):
         """Each number adds one more sheet: no quantity is enough."""

@@ -2,10 +2,13 @@
 # For copyright and license notices, see __manifest__.py file in module root
 # directory
 ##############################################################################
+import html
 import io
+import json
 import re
 
-from odoo import models
+from odoo import _, models
+from odoo.exceptions import UserError
 from PyPDF2 import PdfFileReader
 
 
@@ -46,11 +49,11 @@ class IrActionsReport(models.Model):
                     product_identifiers.add(product.barcode.lower().strip())
 
         # The numbers printed on the sheet must not be taken for a quantity or a product code.
-        # A number without prefix is left: it could be a real quantity.
+        # Without prefix, only the zero-padded ones: another one could be a real quantity.
         numbers = [
-            re.compile(r"\s*".join(map(re.escape, name.lower())))
+            re.compile(r"(?<!\d)%s(?!\d)" % r"\s*".join(map(re.escape, name.lower())))
             for name in picking.voucher_ids.mapped("name")
-            if name and not name.isdigit()
+            if name and (not name.isdigit() or name.startswith("0"))
         ]
 
         pages_with_products = 0
@@ -79,6 +82,50 @@ class IrActionsReport(models.Model):
 
         # Asegurar que al menos hay 1 página con productos
         return max(1, pages_with_products)
+
+    def _count_voucher_sheets(self, content, picking, copies):
+        """Sheets of one copy of the PDF: the ones with products, and all of them."""
+        reader = PdfFileReader(io.BytesIO(content))
+        total = max(1, len(reader.pages) // (copies or 1))
+        return min(self._count_pages_with_products(reader, picking), total), total
+
+    def _get_voucher_sheets(self, picking, content, copies, render):
+        """Numbers a pre-printed aeroo voucher needs, whatever the way it is printed.
+
+        :param content: the report without numbers
+        :param render: renders the report again and returns its content
+        """
+        try:
+            sheets, total = self._count_voucher_sheets(content, picking, copies)
+        except Exception:
+            # Not a PDF (like .doc): assign only 1 voucher
+            return 1
+        if not picking._can_assign_numbers():
+            return sheets
+        # Sheets that were already empty without numbers do not take one.
+        empty_sheets = total - sheets
+
+        def count_sheets():
+            numbered = render()
+            try:
+                with_products, numbered_total = self._count_voucher_sheets(numbered, picking, copies)
+            except Exception as error:
+                raise UserError(
+                    _(
+                        "The delivery slip could not be generated with its numbers, so no number was assigned.\n%s",
+                        self._get_report_error(numbered) or _("The report is not a PDF. Please print it again."),
+                    )
+                ) from error
+            return max(with_products, numbered_total - empty_sheets)
+
+        return picking._get_numbered_sheets(sheets, count_sheets)
+
+    def _get_report_error(self, content):
+        """Aeroo answers its errors as a document instead of raising them: get the message."""
+        try:
+            return json.loads(html.unescape(content.decode()))["data"]["message"]
+        except Exception:
+            return False
 
     def _get_deliveryslip_pages(self, report_name, pickings, pdf_content=None):
         """Hojas con productos del remito de cada entrega, sin contar las copias."""

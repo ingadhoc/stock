@@ -1,4 +1,3 @@
-import io
 import json
 import re
 import urllib.parse
@@ -9,20 +8,9 @@ from odoo.addons.web.controllers import report
 from odoo.exceptions import UserError
 from odoo.http import request, route
 from odoo.tools import html_escape
-from PyPDF2 import PdfFileReader
 
 
 class ReportController(report.ReportController):
-    def _count_pages_with_products(self, pdf_reader, picking_id):
-        picking = request.env["stock.picking"].browse(picking_id)
-        return request.env["ir.actions.report"]._count_pages_with_products(pdf_reader, picking)
-
-    def _count_voucher_sheets(self, response, picking_id, copies):
-        """Sheets of one copy of the PDF: the ones with products, and all of them."""
-        reader = PdfFileReader(io.BytesIO(response.response[0]))
-        total_pages = len(reader.pages) // (copies or 1)
-        return min(self._count_pages_with_products(reader, picking_id), total_pages), total_pages
-
     @route()
     def report_download(self, data, context=None, token=None, **kwargs):
         """This function is used by 'qwebactionmanager.js' in order to trigger
@@ -46,40 +34,18 @@ class ReportController(report.ReportController):
                 # Copias del reporte que se imprime, resuelto por su report_name en la URL.
                 copies = request.env["ir.actions.report"]._get_voucher_copies_from_url(url)
                 picking = request.env["stock.picking"].browse(picking_id)
-                # Check if response is PDF, if not (like .doc), assign 1 voucher
-                try:
-                    number_pages, total_pages = self._count_voucher_sheets(response, picking_id, copies)
-                    is_pdf = True
-                except Exception:
-                    # If not PDF or can't process (like .doc), assign only 1 voucher
-                    number_pages = 1
-                    is_pdf = False
-
                 # See if there are vouchers already assigned. If not, assign them
                 # based on the real page count, then re-render so the numbers show.
                 if not picking.voucher_ids and book_id:
-                    if is_pdf and picking._can_assign_numbers():
-                        # Sheets that were already empty without numbers do not take one.
-                        empty_pages = total_pages - number_pages
-
-                        def count_sheets():
-                            numbered = download(data, context=context, token=token, **kwargs)
-                            try:
-                                with_products, total = self._count_voucher_sheets(numbered, picking_id, copies)
-                            except Exception as error:
-                                # Aeroo answers its errors as a document instead of raising them.
-                                raise UserError(
-                                    request.env._(
-                                        "The delivery slip could not be generated with its numbers, "
-                                        "so no number was assigned. Please print it again."
-                                    )
-                                ) from error
-                            return max(with_products, total - empty_pages)
-
-                        try:
-                            number_pages = picking._get_numbered_sheets(number_pages, count_sheets)
-                        except UserError as error:
-                            self._raise_report_error(error)
+                    try:
+                        number_pages = request.env["ir.actions.report"]._get_voucher_sheets(
+                            picking,
+                            response.get_data(),
+                            copies,
+                            lambda: download(data, context=context, token=token, **kwargs).get_data(),
+                        )
+                    except UserError as error:
+                        self._raise_report_error(error)
                     picking.assign_numbers(number_pages, book_id)
                     picking.env.flush_all()
                     # Re-render: the first PDF had no numbers yet; this second

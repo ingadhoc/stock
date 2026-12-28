@@ -2,25 +2,11 @@
 # For copyright and license notices, see __manifest__.py file in module root
 # directory
 ##############################################################################
+import io
 from unittest.mock import patch
 
 from odoo.tests.common import TransactionCase, tagged
-
-
-class _FakePage:
-    def __init__(self, text):
-        self._text = text
-
-    def extract_text(self):
-        return self._text
-
-
-class _FakeReader:
-    """Duck-typed stand-in for ``PyPDF2.PdfFileReader`` so the page-counting
-    logic can be tested without rendering a real (LibreOffice) aeroo PDF."""
-
-    def __init__(self, texts):
-        self.pages = [_FakePage(t) for t in texts]
+from reportlab.pdfgen.canvas import Canvas
 
 
 @tagged("post_install", "-at_install")
@@ -165,16 +151,50 @@ class TestStockVoucherUxIot(TransactionCase):
             other_report.render_and_send([], picking.ids)
         self.assertFalse(picking.voucher_ids, "Only the remito report must assign voucher numbers")
 
-    def test_count_pages_with_products(self):
-        """Pages are counted as containing products when the product code (or a
-        generic decimal, as fallback) shows up in the page text."""
+    def _print_with_layout(self, picking, layout):
+        """``layout``: quantity of numbers -> sheets with products of one copy."""
+
+        def _render(report, report_ref, res_ids, data=None):
+            sheets = layout(len(picking.voucher_ids))
+            stream = io.BytesIO()
+            canvas = Canvas(stream)
+            for _sheet in range(sheets * report.copies):
+                canvas.drawString(20, 700, "[TESTPROD1] 1,00")
+                canvas.showPage()
+            canvas.save()
+            return stream.getvalue(), "pdf"
+
+        with patch.object(self.report_cls, "_render", _render):
+            self.report.render_and_send([], picking.ids)
+
+    def test_iot_numbers_that_add_sheets(self):
+        """The numbers printed on the voucher add a sheet: it takes its number too, copies do not."""
         picking = self._new_picking()
-        reader = _FakeReader(
-            [
-                "Cliente XYZ\nProducto TESTPROD1 x 1",  # product code -> counts
-                "Página de continuación sin líneas",  # nothing -> not counted
-                "12,50 total",  # decimal fallback -> counts
-                "",  # empty -> not counted
-            ]
-        )
-        self.assertEqual(self.report._count_pages_with_products(reader, picking), 2)
+        self._print_with_layout(picking, lambda numbers: 3 if numbers else 2)
+        self.assertEqual(sorted(picking.voucher_ids.mapped("name")), ["00000001", "00000002", "00000003"])
+        self.assertEqual(self.sequence.number_next_actual, 4, "Counting must not consume numbers.")
+
+    def test_iot_fewer_sheets_than_copies(self):
+        """The PDF does not bring the copies: it still takes one number."""
+        picking = self._new_picking()
+        content = io.BytesIO()
+        canvas = Canvas(content)
+        canvas.drawString(20, 700, "[TESTPROD1] 1,00")
+        canvas.save()
+        with patch.object(self.report_cls, "_render", return_value=(content.getvalue(), "pdf")):
+            self.report.render_and_send([], picking.ids)
+        self.assertEqual(len(picking.voucher_ids), 1)
+
+    def test_iot_template_error_assigns_nothing(self):
+        """A template that fails with several numbers must not consume them."""
+        picking = self._new_picking()
+
+        def layout(numbers):
+            if numbers > 1:
+                raise ValueError("Expected singleton")
+            return 2
+
+        with self.assertRaisesRegex(ValueError, "Expected singleton"):
+            self._print_with_layout(picking, layout)
+        self.assertFalse(picking.voucher_ids)
+        self.assertEqual(self.sequence.number_next_actual, 1)
