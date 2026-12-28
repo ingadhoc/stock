@@ -5,7 +5,6 @@
 import html
 import io
 import json
-import re
 
 from odoo import _, models
 from odoo.exceptions import UserError
@@ -25,69 +24,9 @@ class IrActionsReport(models.Model):
         report = self.search([("report_name", "=", report_name)], limit=1)
         return report.copies if report else None
 
-    def _count_pages_with_products(self, pdf_reader, picking):
-        """
-        Cuenta las páginas que realmente contienen productos
-        analizando el contenido de texto de cada página.
-        Usa identificadores de producto (código interno, código de barras)
-        para la detección, de forma independiente del idioma.
-        """
-        move_lines = picking.move_line_ids
-
-        # Si no hay move_lines, usar move_ids como fallback
-        if not move_lines:
-            move_lines = picking.move_ids
-
-        # Recopilar identificadores de producto
-        product_identifiers = set()
-        for line in move_lines:
-            product = getattr(line, "product_id", None)
-            if product:
-                if product.default_code:
-                    product_identifiers.add(product.default_code.lower().strip())
-                if product.barcode:
-                    product_identifiers.add(product.barcode.lower().strip())
-
-        # The numbers printed on the sheet must not be taken for a quantity or a product code.
-        # Without prefix, only the zero-padded ones: another one could be a real quantity.
-        numbers = [
-            re.compile(r"(?<!\d)%s(?!\d)" % r"\s*".join(map(re.escape, name.lower())))
-            for name in picking.voucher_ids.mapped("name")
-            if name and (not name.isdigit() or name.startswith("0"))
-        ]
-
-        pages_with_products = 0
-
-        for page_num in range(len(pdf_reader.pages)):
-            try:
-                page = pdf_reader.pages[page_num]
-                text = page.extract_text()
-                if not text:
-                    continue
-                text_lower = text.lower()
-                for number in numbers:
-                    text_lower = number.sub(" ", text_lower)
-                if product_identifiers and any(pid in text_lower for pid in product_identifiers):
-                    has_products = True
-                else:
-                    # Fallback: patrón numérico genérico (independiente del idioma)
-                    has_products = bool(re.search(r"\b\d+[.,]\d+\b", text_lower))
-
-                if has_products:
-                    pages_with_products += 1
-
-            except Exception:
-                # Si hay error extrayendo texto, asumimos que tiene productos
-                pages_with_products += 1
-
-        # Asegurar que al menos hay 1 página con productos
-        return max(1, pages_with_products)
-
-    def _count_voucher_sheets(self, content, picking, copies):
-        """Sheets of one copy of the PDF: the ones with products, and all of them."""
-        reader = PdfFileReader(io.BytesIO(content))
-        total = max(1, len(reader.pages) // (copies or 1))
-        return min(self._count_pages_with_products(reader, picking), total), total
+    def _count_voucher_sheets(self, content, copies=1):
+        """Sheets of one copy of the PDF. All of them: each one uses a sheet of the pre-printed book."""
+        return max(1, len(PdfFileReader(io.BytesIO(content)).pages) // (copies or 1))
 
     def _get_voucher_sheets(self, picking, content, copies, render):
         """Numbers a pre-printed aeroo voucher needs, whatever the way it is printed.
@@ -96,19 +35,17 @@ class IrActionsReport(models.Model):
         :param render: renders the report again and returns its content
         """
         try:
-            sheets, total = self._count_voucher_sheets(content, picking, copies)
+            sheets = self._count_voucher_sheets(content, copies)
         except Exception:
             # Not a PDF (like .doc): assign only 1 voucher
             return 1
         if not picking._can_assign_numbers():
             return sheets
-        # Sheets that were already empty without numbers do not take one.
-        empty_sheets = total - sheets
 
         def count_sheets():
             numbered = render()
             try:
-                with_products, numbered_total = self._count_voucher_sheets(numbered, picking, copies)
+                return self._count_voucher_sheets(numbered, copies)
             except Exception as error:
                 raise UserError(
                     _(
@@ -116,7 +53,6 @@ class IrActionsReport(models.Model):
                         self._get_report_error(numbered) or _("The report is not a PDF. Please print it again."),
                     )
                 ) from error
-            return max(with_products, numbered_total - empty_sheets)
 
         return picking._get_numbered_sheets(sheets, count_sheets)
 
@@ -128,7 +64,7 @@ class IrActionsReport(models.Model):
             return False
 
     def _get_deliveryslip_pages(self, report_name, pickings, pdf_content=None):
-        """Hojas con productos del remito de cada entrega, sin contar las copias."""
+        """Hojas del remito de cada entrega, sin contar las copias."""
         if not pickings:
             return {}
         if pdf_content is not None:
@@ -145,10 +81,7 @@ class IrActionsReport(models.Model):
         pages = {}
         for picking in pickings:
             try:
-                reader = PdfFileReader(io.BytesIO(streams[picking.id]))
-                pages[picking.id] = min(
-                    self._count_pages_with_products(reader, picking), int(len(reader.pages) / divisor)
-                )
+                pages[picking.id] = self._count_voucher_sheets(streams[picking.id], divisor)
             except Exception:
                 pages[picking.id] = 1
         return pages

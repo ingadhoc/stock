@@ -11,8 +11,8 @@ Características
 - Cuando el remito preimpreso se imprime a través de una impresora IoT, asigna
   automáticamente los números de remito al picking, igual que ocurre al
   descargar el PDF desde el navegador.
-- La asignación se basa en la cantidad real de páginas con productos del reporte
-  renderizado (dividida por la cantidad de copias del reporte), no en una
+- La asignación se basa en la cantidad real de hojas del reporte
+  renderizado, tengan productos o no (dividida por la cantidad de copias del reporte), no en una
   estimación.
 - Solo aplica a talonarios preimpresos (``autoprinted = False``); los talonarios
   autoimpresos siguen numerándose en la validación.
@@ -31,7 +31,7 @@ Detalles Técnicos
     impresora ya los incluye. Métodos auxiliares:
     ``_is_preprinted_voucher_report`` (detecta el reporte aeroo de remito sobre
     ``stock.picking``), ``_assign_preprinted_voucher_numbers``,
-    ``_count_voucher_pages`` y ``_count_pages_with_products``.
+    ``_count_voucher_pages`` (usa el conteo de ``stock_voucher_ux``).
 
 - Vistas incluidas: ninguna.
 - Datos / seguridad: ninguno.

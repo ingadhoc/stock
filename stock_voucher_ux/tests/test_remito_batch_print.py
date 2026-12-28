@@ -2,10 +2,12 @@
 # For copyright and license notices, see __manifest__.py file in module root
 # directory
 ##############################################################################
+import io
 import json
 
 from odoo import http
 from odoo.tests import HttpCase, tagged
+from reportlab.pdfgen.canvas import Canvas
 
 
 @tagged("post_install", "-at_install")
@@ -126,3 +128,20 @@ class TestRemitoBatchPrint(HttpCase):
         pages = Report._get_deliveryslip_pages("stock.report_deliveryslip", self.pickings)
         self.assertEqual(pages[self.pickings[0].id], 1)
         self.assertGreater(pages[self.long_picking.id], 1)
+
+    def test_sheet_without_products_takes_a_number(self):
+        """A last sheet with only the terms and conditions uses the pre-printed book too."""
+        stream = io.BytesIO()
+        canvas = Canvas(stream)
+        for text in ("[RBT000] 1,00", "Terminos y condiciones"):
+            canvas.drawString(20, 700, text)
+            canvas.showPage()
+        canvas.save()
+        picking = self.pickings[0]
+        pages = self.env["ir.actions.report"]._get_deliveryslip_pages(
+            "stock.report_deliveryslip", picking, stream.getvalue()
+        )
+        # l10n_ar_ux can print the copies in the same PDF.
+        report = self.env["ir.actions.report"]._get_report_from_name("stock.report_deliveryslip")
+        copies = report.l10n_ar_copies if "l10n_ar_copies" in report._fields else False
+        self.assertEqual(pages[picking.id], 1 if copies in ("duplicado", "triplicado") else 2)
