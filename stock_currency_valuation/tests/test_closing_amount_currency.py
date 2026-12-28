@@ -1,5 +1,7 @@
 from collections import defaultdict
 
+from freezegun import freeze_time
+from odoo.exceptions import UserError
 from odoo.tests import tagged
 
 from .common import TestStockCurrencyValuationCommon
@@ -166,10 +168,64 @@ class TestClosingAmountCurrency(TestStockCurrencyValuationCommon):
         product_line = entry.line_ids.filtered(lambda line: line.product_id == self.product)
         self.assertEqual(product_line.currency_id, self.secondary_currency)
         self._assert_almost(product_line.amount_currency, 2.0)
-        counterpart = entry.line_ids.filtered(lambda line: line.account_id != self.valuation_account)
+        counterparts = entry.line_ids.filtered(lambda line: line.account_id != self.valuation_account)
+        in_secondary = counterparts.filtered(lambda line: line.currency_id == self.secondary_currency)
+        counterpart = counterparts - in_secondary
         self.assertGreater(counterpart.balance, 0.0, "The account goes down, so its counterpart goes up.")
         self.assertEqual(counterpart.currency_id, self.company_currency)
+        # The amount in currency goes on its own line, with no balance.
+        self._assert_almost(in_secondary.balance, 0.0)
+        self._assert_almost(in_secondary.amount_currency, -2.0)
         self._assert_almost(sum(entry.line_ids.mapped("balance")), 0.0)
+
+    def _booked(self):
+        lines = self.env["account.move.line"].search(
+            [("account_id", "=", self.valuation_account.id), ("parent_state", "=", "posted")]
+        )
+        in_secondary = lines.filtered(lambda line: line.currency_id == self.secondary_currency)
+        return sum(lines.mapped("balance")), sum(in_secondary.mapped("amount_currency"))
+
+    def test_amount_in_currency_with_the_balance_already_right(self):
+        """A purchase billed in company currency books the company amount only: the closing
+        completes the amount in currency although there is no balance to book."""
+        # Leaves nothing else to book: the next closing has no company amount at all.
+        self._purchase_receipt(1, 1000.0, self.INVERSE_D1, self.DAY_1)
+        self._close().action_post()
+        self.category.with_company(self.company).property_valuation = "real_time"
+        picking, _move = self._purchase_receipt(10, 1000.0, 0, self.DAY_1)
+        with freeze_time(self.DAY_1):
+            bill = self.env["account.move"].browse(picking.purchase_id.action_create_invoice()["res_id"])
+            bill.invoice_date = self.DAY_1
+            bill.invoice_line_ids.tax_ids = False
+            bill.action_post()
+        self.assertEqual(self._booked(), (11000.0, 1.0))
+
+        entry = self._close()
+        entry.action_post()
+
+        self._assert_balanced_per_currency(entry)
+        self.assertFalse(any(entry.line_ids.mapped("balance")))
+        product_line = entry.line_ids.filtered(lambda line: line.product_id == self.product)
+        self._assert_almost(product_line.amount_currency, 10.0)
+        self._assert_almost(self._booked()[0], 11000.0)
+        self._assert_almost(self._booked()[1], self._product().total_value_in_currency)
+        with self.assertRaises(UserError):
+            self.company.action_close_stock_valuation()
+
+    def test_currencies_going_opposite_ways(self):
+        """Up in company currency and down in the other one: the line cannot carry both,
+        so the amount in currency goes on its own line."""
+        _picking, move = self._purchase_receipt(10, 1000.0, self.INVERSE_D1, self.DAY_1)
+        self._close().action_post()
+        self.env["product.value"].create(
+            {"move_id": move.id, "value": 12000, "value_in_currency": 9.0, "company_id": self.company.id}
+        )
+        entry = self._close()
+        entry.action_post()
+        in_secondary = entry.line_ids.filtered(lambda line: line.currency_id == self.secondary_currency)
+        self._assert_almost(sum(in_secondary.mapped("amount_currency")), 0.0)
+        self._assert_almost(self._booked()[0], 12000.0)
+        self._assert_almost(self._booked()[1], 9.0)
 
     def test_each_product_takes_its_own_secondary_value(self):
         """Two products on the same account, received at different rates: each product

@@ -91,6 +91,34 @@ class ResCompany(models.Model):
                 currencies_by_account[accounts["valuation"]] |= currency
         return {account: currencies for account, currencies in currencies_by_account.items() if len(currencies) == 1}
 
+    def _get_account_valuation_currencies(self, account_id):
+        """Secondary currencies of the products valued on the account: the rule of
+        ``_get_valuation_currency_by_account`` for a single account, without going through
+        every product."""
+        self.ensure_one()
+        currencies = self.env["res.currency"]
+        categories = self.env["product.category"].sudo().with_company(self).search([])
+        groups = (
+            self.env["product.template"]
+            .sudo()
+            .with_company(self)
+            .with_context(active_test=False)
+            ._read_group(
+                [
+                    ("categ_id", "in", categories.filtered("valuation_currency_id").ids),
+                    ("is_storable", "=", True),
+                    ("company_id", "in", [False, self.id]),
+                ],
+                ["categ_id"],
+                ["id:min"],
+            )
+        )
+        for category, template_id in groups:
+            template = self.env["product.template"].sudo().with_company(self).browse(template_id)
+            if template._get_product_accounts()["stock_valuation"].id == account_id:
+                currencies |= category.with_company(self).valuation_currency_id
+        return currencies
+
     def _annotate_valuation_vals(self, vals_list, accounts_by_product, at_date=None):
         """Put the secondary amount on the closing vals, before they are split per product.
 
@@ -156,19 +184,79 @@ class ResCompany(models.Model):
         an amount that is not its own: one valued in no currency, or one whose layers came
         in at another rate (ingadhoc/stock#1087).
 
+        What no line could carry is booked on lines in currency only (see
+        ``_get_valuation_vals_in_currency_only``).
+
         A closing filtered by Movement Type passes its own ``deltas_by_product`` and keeps
         the proration: there is no per-origin secondary value to book per product.
         """
-        company = self
-        if deltas_by_product is None:
-            company = self.with_context(
-                valuation_deltas_in_currency=self._get_pending_valuation_deltas_in_currency(
-                    accounts_by_product, at_date
-                )
+        if deltas_by_product is not None:
+            return super()._split_valuation_vals_by_product(
+                vals_list, accounts_by_product, at_date=at_date, deltas_by_product=deltas_by_product
             )
-        return super(ResCompany, company)._split_valuation_vals_by_product(
-            vals_list, accounts_by_product, at_date=at_date, deltas_by_product=deltas_by_product
+        deltas_in_currency = self._get_pending_valuation_deltas_in_currency(accounts_by_product, at_date)
+        company = self.with_context(valuation_deltas_in_currency=deltas_in_currency)
+        vals_list = super(ResCompany, company)._split_valuation_vals_by_product(
+            vals_list, accounts_by_product, at_date=at_date
         )
+        return vals_list + self._get_valuation_vals_in_currency_only(
+            vals_list, self._get_valuation_currency_by_account(accounts_by_product), deltas_in_currency
+        )
+
+    def _get_valuation_vals_in_currency_only(self, vals_list, currency_by_account, deltas_in_currency):
+        """Lines with no balance for the difference in currency the closing lines do not
+        carry: the company amount of the product is already right (a bill in company
+        currency) or moves the other way. Against the same counterpart account, so the
+        entry adds up to zero in the secondary currency too.
+        """
+        pending = dict(deltas_in_currency)
+        totals = defaultdict(float)
+        counterparts = {}
+        for account, currency in currency_by_account.items():
+            counterpart = account.account_stock_variation_id or self.expense_account_id
+            if counterpart and currency != self.currency_id:
+                counterparts[account.id] = (counterpart.id, currency)
+        counterpart_keys = set(counterparts.values())
+        for vals in vals_list:
+            account_id = vals["account_id"]
+            amount = vals.get("amount_currency") or 0.0
+            counterpart_id, currency = counterparts.get(account_id, (None, None))
+            if currency and vals.get("currency_id") == currency.id:
+                totals[counterpart_id, currency] += amount
+                if (account_id, vals.get("product_id")) in pending:
+                    pending[account_id, vals["product_id"]] -= amount
+                continue
+            line_currency = self.env["res.currency"].browse(vals.get("currency_id"))
+            if (account_id, line_currency) in counterpart_keys:
+                totals[account_id, line_currency] += amount
+
+        def line_vals(account_id, currency, amount, product=None):
+            label = self.env._("Closing: Stock Variation in %(currency)s", currency=currency.name)
+            return {
+                "account_id": account_id,
+                "name": f"{label} - {product.display_name}" if product else label,
+                "product_id": product.id if product else False,
+                "balance": 0.0,
+                "currency_id": currency.id,
+                "amount_currency": amount,
+            }
+
+        new_vals_list = []
+        for (account_id, product_id), amount in pending.items():
+            if account_id not in counterparts:
+                continue
+            counterpart_id, currency = counterparts[account_id]
+            amount = currency.round(amount)
+            if currency.is_zero(amount):
+                continue
+            product = self.env["product.product"].browse(product_id)
+            new_vals_list.append(line_vals(account_id, currency, amount, product))
+            totals[counterpart_id, currency] += amount
+        for (counterpart_id, currency), total in totals.items():
+            total = currency.round(total)
+            if not currency.is_zero(total):
+                new_vals_list.append(line_vals(counterpart_id, currency, -total))
+        return new_vals_list
 
     def _get_pending_valuation_deltas_in_currency(self, accounts_by_product, at_date=None):
         """Each product's inventory value in the secondary currency minus the
