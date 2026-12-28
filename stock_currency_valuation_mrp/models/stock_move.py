@@ -4,6 +4,12 @@ from odoo import models
 class StockMove(models.Model):
     _inherit = "stock.move"
 
+    def _set_value(self, recompute_date=None, skip_check=False):
+        # The core only takes a change of a component on to its productions from here.
+        return super(StockMove, self.with_context(propagate_value_in_currency=True))._set_value(
+            recompute_date=recompute_date, skip_check=skip_check
+        )
+
     def _get_production_value_in_currency(self):
         """Twin of ``mrp_account``'s ``_get_value_from_production``: the same share the core
         gives this move of the cost of its order, taken from that cost in currency.

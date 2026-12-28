@@ -231,3 +231,33 @@ class TestProductionInCurrency(TestStockCurrencyValuationCommon):
 
                 self._assert_almost(delivery.value, -2400.0)
                 self._assert_almost(delivery.value_in_currency, value_in_currency)
+
+    def test_component_received_before_the_secondary_currency(self):
+        """FIFO stock received before its category had a secondary currency goes into the
+        finished product at the rate of its receipt, not at zero."""
+        category = self.fifo_category.with_company(self.company)
+        category.valuation_currency_id = False
+        self.product = self._finished_product("Tabla", self.fifo_category)
+        self._purchase_receipt(10, 1000.0, self.INVERSE_D1, self.DAY_1)
+        category.valuation_currency_id = self.secondary_currency
+
+        move = self._produce(self._finished_product("Mesa", self.fifo_category)).move_finished_ids
+
+        self._assert_almost(move.value, 2000.0)
+        self._assert_almost(move.value_in_currency, 2.0)
+
+    def test_new_cost_method_does_not_reach_what_was_made(self):
+        """From FIFO to average the component consumed changes, but the core leaves what was
+        made with it as it was: so does the value in currency."""
+        self.product = self._finished_product("Tabla", self.fifo_category)
+        self._purchase_receipt(2, 1000.0, self.INVERSE_D1, self.DAY_1)
+        self._purchase_receipt(2, 3000.0, self.INVERSE_D1, self.DAY_1)
+        production = self._produce(self._finished_product("Mesa", self.category))
+        self._assert_almost(production.move_finished_ids.value_in_currency, 2.0)
+
+        self.fifo_category.with_company(self.company).property_cost_method = "average"
+
+        self._assert_almost(production.move_raw_ids.value, -4000.0)
+        self._assert_almost(production.move_raw_ids.value_in_currency, -4.0)
+        self._assert_almost(production.move_finished_ids.value, 2000.0)
+        self._assert_almost(production.move_finished_ids.value_in_currency, 2.0)

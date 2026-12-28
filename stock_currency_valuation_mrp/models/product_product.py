@@ -10,8 +10,11 @@ class ProductProduct(models.Model):
         """Take a change in the amount in currency of a component on to what was made with it.
 
         Twin of the propagation in ``mrp_account``'s ``stock.move._set_value``, which only
-        looks at the company currency and misses a correction made in currency alone.
+        looks at the company currency and misses a correction made in currency alone. Only
+        from there: a new cost method does not reach the productions in either currency.
         """
+        if not self.env.context.get("propagate_value_in_currency"):
+            return super()._correct_inventory_valuation_in_currency(from_date)
         components = self.filtered(lambda p: p.valuation_currency_id and p.cost_method in ("fifo", "average"))
         boundary = from_date - timedelta(seconds=1) if from_date != datetime.min else from_date
         # sudo: whoever posts the bill of a component may have no access to manufacturing.
@@ -37,3 +40,4 @@ class ProductProduct(models.Model):
         if produced_moves:
             produced_moves._set_value_in_currency({})
             produced_moves.product_id._correct_inventory_valuation_in_currency(min(produced_moves.mapped("date")))
+        return None
