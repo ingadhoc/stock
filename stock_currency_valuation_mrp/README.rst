@@ -16,7 +16,11 @@ Stock currency valuation - Manufacturing
 
 Puente entre ``stock_currency_valuation`` y ``mrp_account``.
 
-Lo fabricado entra, en la moneda secundaria, al valor en esa moneda de lo que consumió, como el estándar lo valúa en la moneda de la compañía. Los componentes cuentan a su propio valor en moneda, así el terminado conserva la cotización a la que entraron. El costo de los centros de trabajo y el costo extra se convierten a la cotización del día, salvo en una subcontratación: ahí el costo extra es el servicio del subcontratista y se convierte a la cotización de su recepción, como cualquier compra. El total se reparte entre el terminado y los subproductos en la misma proporción que en la moneda de la compañía. Aplica a productos con costo FIFO o promedio.
+Lo fabricado entra, en la moneda secundaria, al valor en esa moneda de lo que consumió, como el estándar lo valúa en la moneda de la compañía. Los componentes cuentan a su propio valor en moneda, así el terminado conserva la cotización a la que entraron. El costo de los centros de trabajo y el costo extra se convierten a la cotización de la fecha de producción. El total se reparte entre el terminado y los subproductos en la misma proporción que en la moneda de la compañía. Aplica a productos con costo FIFO o promedio.
+
+En una subcontratación el costo extra es el servicio del subcontratista y se valúa como cualquier compra: a la cotización de su recepción o, si la compra está en la moneda secundaria, a su propio importe. Si después se factura a otro precio, el valor en moneda del terminado se actualiza.
+
+Si el valor en moneda de un componente cambia después de producir (una factura, un costo en destino o un ajuste manual solo en la moneda), el cambio llega a lo que se fabricó con él y a sus entregas.
 
 Installation
 ============
