@@ -151,6 +151,12 @@ class StockMove(models.Model):
                     move.value_in_currency = manual_value_in_currency
                     continue
 
+                # A produced move is valued from what its order consumed, as the core does.
+                production_value_in_currency = None if move._is_out() else move._get_production_value_in_currency()
+                if production_value_in_currency is not None:
+                    move.value_in_currency = production_value_in_currency + lc_value_in_currency
+                    continue
+
                 std_price_in_currency = std_price_in_currency_before.get(move.product_id.id, 0)
                 product = move.product_id.with_company(move.company_id)
                 if move._is_out() and product.cost_method == "fifo" and not product.lot_valuated:
@@ -206,6 +212,13 @@ class StockMove(models.Model):
             self.env["product.product"].with_context(skip_standard_price_in_currency=False).browse(
                 product_ids
             ).with_company(company_id)._update_standard_price()
+
+    def _get_production_value_in_currency(self):
+        """Value in currency of a move produced by a manufacturing order, without landed
+        costs, or ``None``. Twin of the core's ``_get_value_from_production``: this module
+        does not depend on manufacturing, ``stock_currency_valuation_mrp`` answers it."""
+        self.ensure_one()
+        return None
 
     def _is_valued_at_cost(self):
         """Whether the company value of this incoming move is the cost of the product:
@@ -299,7 +312,7 @@ class StockMove(models.Model):
         )
         return data
 
-    def _get_purchase_value_in_currency(self, base_value):
+    def _get_purchase_value_in_currency(self, base_value, quantity=None):
         """Value in the secondary currency of a purchase receipt without manual rate, or
         ``None`` when the move has no purchase line.
 
@@ -313,6 +326,9 @@ class StockMove(models.Model):
         - billed, otherwise: the bill's company currency amount at the bill date;
         - not billed: the order's price if the order is in the valuation currency, or the
           company currency amount at the move date.
+
+        ``quantity`` is for a move with no valued quantity of its own (the receipt of a
+        subcontracted product).
         """
         self.ensure_one()
         line = self.purchase_line_id
@@ -320,7 +336,7 @@ class StockMove(models.Model):
             return None
         currency = self.with_company(self.company_id).valuation_currency_id
         order_in_currency = line.order_id.currency_id == currency
-        quantity = self._get_valued_qty()
+        quantity = self._get_valued_qty() if quantity is None else quantity
         billed = self._get_value_from_account_move(quantity)
         billed_qty, billed_value = billed["quantity"], billed["value"]
         value = 0.0

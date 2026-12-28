@@ -159,9 +159,14 @@ class productProduct(models.Model):
         Each currency replays its own values: a correction in company currency only leaves
         the amounts in currency as they were, and the other way around.
         """
+        changed_moves = super()._correct_inventory_valuation(from_date)
+        self._correct_inventory_valuation_in_currency(from_date)
+        return changed_moves
+
+    def _correct_inventory_valuation_in_currency(self, from_date):
+        """Replay the amounts in currency only, from ``from_date`` on."""
         products = self.filtered(lambda p: p.valuation_currency_id and not p.lot_valuated)
         boundary = from_date - timedelta(seconds=1) if from_date != datetime.min else from_date
-        changed_moves = super()._correct_inventory_valuation(from_date)
         for cost_method, method_products in products.grouped("cost_method").items():
             if cost_method == "standard":
                 method_products._run_standard_in_currency(at_date=from_date, correction=True)
@@ -178,7 +183,6 @@ class productProduct(models.Model):
                     ("state", "=", "done"),
                 ]
             )._sync_entry_amount_currency()
-        return changed_moves
 
     def _run_standard_in_currency(self, at_date=None, lot=None, correction=False):
         """Twin of _run_standard, reading the cost in the secondary currency."""
