@@ -48,7 +48,7 @@ msgid ""
 "#. **Value in currency** on stock moves, quants, value adjustments, the average cost report and the landed costs (original, additional and final cost).\n"
 "#. **Purchases.** A receipt from a purchase in the valuation currency takes the purchase amount, from the bill or, while not billed, from the order. The rate of the receipt can be typed by hand: it sets the company amount while the receipt is not billed; once billed, the bill rules. A purchase in another currency is converted with the rate of the receipt or, without it, at the bill date (the receipt date while not billed).\n"
 "#. **Outgoing moves** are valued at the cost in currency (standard and average) or at the layers they consume (FIFO), with a negative value as in company currency. A customer return comes back at the value it went out with.\n"
-"#. **Journal entries with amount in currency** on the stock valuation line of: moves to or from a location with its own valuation account, landed costs, the price difference of a standard cost product billed in the valuation currency, the inventory closing (one line per product) with its accruals, and the valuation wizard.\n"
+"#. **Journal entries with amount in currency** on the stock valuation line of: moves to or from a location with its own valuation account, landed costs, the cost of goods sold of the customer invoice (the expense line stays in company currency), the price difference of a standard cost product billed in the valuation currency, the inventory closing (one line per product) with its accruals, and the valuation wizard.\n"
 "#. **Replenishment:** adds the \"Average Cost in Currency\" replenishment base cost.\n"
 "\n"
 "Installation\n"
@@ -79,7 +79,7 @@ msgid ""
 "\n"
 "#. The inventory valuation report shows the company currency only.\n"
 "#. A stock valuation account shared by products valued in different currencies cannot state them all: its closing stays in company currency.\n"
-"#. Entries booked before installing the module carry no amount in currency.\n"
+"#. Entries booked before installing the module carry no amount in currency. The first full closing books what is missing, with no company amount.\n"
 "#. Changing the valuation currency of a category that already has stock is not supported.\n"
 "\n"
 ".. image:: https://odoo-community.org/website/image/ir.attachment/5784_f2813bd/datas\n"
@@ -156,6 +156,12 @@ msgid "Average Cost in Currency"
 msgstr ""
 
 #. module: stock_currency_valuation
+#. odoo-python
+#: code:addons/stock_currency_valuation/models/res_company.py:0
+msgid "Closing: Stock Variation in %(currency)s"
+msgstr ""
+
+#. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_res_company
 msgid "Company"
 msgstr ""
@@ -226,6 +232,7 @@ msgstr ""
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_account_accrued_orders_wizard__display_name
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_account_move__display_name
+#: model:ir.model.fields,field_description:stock_currency_valuation.field_account_move_line__display_name
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_account_stock_valuation_report__display_name
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_product_category__display_name
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_product_product__display_name
@@ -252,6 +259,7 @@ msgstr ""
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_account_accrued_orders_wizard__id
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_account_move__id
+#: model:ir.model.fields,field_description:stock_currency_valuation.field_account_move_line__id
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_account_stock_valuation_report__id
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_product_category__id
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_product_product__id
@@ -279,6 +287,11 @@ msgstr ""
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_account_move
 msgid "Journal Entry"
+msgstr ""
+
+#. module: stock_currency_valuation
+#: model:ir.model,name:stock_currency_valuation.model_account_move_line
+msgid "Journal Item"
 msgstr ""
 
 #. module: stock_currency_valuation
