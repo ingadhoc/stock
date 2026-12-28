@@ -116,6 +116,25 @@ class TestPurchaseAccrualAmountCurrency(AccrualAmountCurrencyCommon):
         self.assertEqual(reversed_line.currency_id, self.secondary_currency)
         self._assert_almost(reversed_line.amount_currency, -line.amount_currency)
 
+    def test_account_shared_by_two_valuation_currencies(self):
+        """The closing of such an account stays in company currency, and so do its accruals."""
+        category = self.env["product.category"].create(
+            {"name": "SCV other currency", "property_cost_method": "average", "property_valuation": "real_time"}
+        )
+        category.with_company(self.company).property_stock_valuation_account_id = self.valuation_account
+        category.with_company(self.company).valuation_currency_id = self.third_currency
+        other_product = self.env["product.product"].create(
+            {"name": "Producto T", "is_storable": True, "categ_id": category.id, "uom_id": self.uom_unit.id}
+        )
+        self._receive(self._order(self.company_currency, 100000.0))
+        self._receive(self._order(self.company_currency, 50000.0, product=other_product))
+
+        entries = self._accrue()
+        for product in self.product | other_product:
+            line = self._stock_line(entries, product)
+            self.assertEqual(line.currency_id, self.company_currency)
+            self._assert_almost(line.amount_currency, line.balance)
+
     def test_shared_account_with_a_product_in_no_currency(self):
         category = self.env["product.category"].create(
             {"name": "SCV no currency", "property_cost_method": "average", "property_valuation": "real_time"}
@@ -147,7 +166,7 @@ class TestSaleAccrualAmountCurrency(AccrualAmountCurrencyCommon):
         # the sale accrual books its lines as cogs.
         return self._stock_line(self._accrue(), display_type="cogs")
 
-    def _sale(self, qty, deliver):
+    def _sale(self, qty, deliver, currency=None):
         # 10 on hand at USD 1 each (1000 at 1000).
         self._purchase_receipt(10, 1000.0, self.INVERSE_D1, self.DAY_1)
         customer = self.env["res.partner"].create({"name": "SCV Accrual Customer"})
@@ -155,7 +174,12 @@ class TestSaleAccrualAmountCurrency(AccrualAmountCurrencyCommon):
             order = self.env["sale.order"].create(
                 {
                     "partner_id": customer.id,
-                    "order_line": [Command.create({"product_id": self.product.id, "product_uom_qty": qty})],
+                    "pricelist_id": self.env["product.pricelist"]
+                    .create({"name": "SCV", "currency_id": (currency or self.company_currency).id})
+                    .id,
+                    "order_line": [
+                        Command.create({"product_id": self.product.id, "product_uom_qty": qty, "price_unit": 50.0})
+                    ],
                 }
             )
             order.action_confirm()
@@ -170,6 +194,16 @@ class TestSaleAccrualAmountCurrency(AccrualAmountCurrencyCommon):
 
     def test_delivered_not_invoiced(self):
         self._sale(4, deliver=True)
+
+        line = self._sale_stock_line()
+        self._assert_almost(line.balance, -4000.0)
+        self.assertEqual(line.currency_id, self.secondary_currency)
+        self._assert_almost(line.amount_currency, -4.0)
+
+    def test_delivered_not_invoiced_in_the_valuation_currency(self):
+        """The core brings the order currency with a zero amount."""
+        order = self._sale(4, deliver=True, currency=self.secondary_currency)
+        self.assertEqual(order.currency_id, self.secondary_currency)
 
         line = self._sale_stock_line()
         self._assert_almost(line.balance, -4000.0)

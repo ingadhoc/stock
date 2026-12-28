@@ -12,7 +12,9 @@ class AccountAccruedOrdersWizard(models.TransientModel):
         - Purchase in the valuation currency: the core's own amount, in the order currency.
         - Purchase in another currency: the company amount converted at the accrual date.
         - Sale: quantity times the cost in currency, as a delivery is valued. The core books
-          these lines in company currency (``display_type`` ``cogs``).
+          these lines at cost, with no amount in the order currency.
+        - Account shared by products valued in different currencies: company currency, as
+          its closing.
 
         The counterpart stays as the core builds it, as on the other entries.
 
@@ -40,10 +42,15 @@ class AccountAccruedOrdersWizard(models.TransientModel):
         company = order.company_id
         product = order_line.product_id.with_company(company)
         currency = product.valuation_currency_id
-        if not currency or vals.get("currency_id") == currency.id:
+        is_sale = order_line._name == "sale.order.line"
+        # A sale in the valuation currency brings the currency with a zero amount.
+        if not currency or (not is_sale and vals.get("currency_id") == currency.id):
+            return
+        if company._get_account_valuation_currencies(vals["account_id"]) != currency:
+            vals.update({"currency_id": company.currency_id.id, "amount_currency": vals["debit"] - vals["credit"]})
             return
         balance = vals["debit"] - vals["credit"]
-        if order_line._name == "sale.order.line":
+        if is_sale:
             qty_to_invoice = self._get_accrual_qty_price_and_amount(order_line)[0]
             # Same quantity the core multiplies by the cost in company currency.
             amount = abs(qty_to_invoice) * product.standard_price_in_currency
