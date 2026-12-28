@@ -195,7 +195,7 @@ class productProduct(models.Model):
             )._get_last_product_value(at_date, lot=lot)
             std_price_by_product_id = {
                 p.id: (
-                    last_value_by_product[p].value_in_currency
+                    last_value_by_product[p].sudo().value_in_currency
                     if p in last_value_by_product
                     else p.standard_price_in_currency
                 )
@@ -383,8 +383,9 @@ class productProduct(models.Model):
             moves_domain &= Domain([("date", "<=", at_date)])
 
         from_date_by_product_id = {}
-        for manual_value in products._get_last_product_value(at_date, lot=lot).values():
-            product = manual_value.product_id
+        for product, manual_value in products._get_last_product_value(at_date, lot=lot).items():
+            # The core only reads its own fields as superuser: a billing user has no access.
+            manual_value = manual_value.sudo()
             if lot:
                 quantity = lot.with_context(
                     to_date=manual_value.date, allowed_company_ids=self.env.company.ids

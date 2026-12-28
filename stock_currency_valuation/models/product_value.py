@@ -122,4 +122,4 @@ class ProductValue(models.Model):
         company = self.env["res.company"].browse(vals.get("company_id")) or self.env.company
         date = vals.get("date") or fields.Datetime.now()
         last_values = product.with_company(company)._get_last_product_value(date, lot=lot)
-        return last_values[product].value_in_currency if product in last_values else 0.0
+        return last_values[product].sudo().value_in_currency if product in last_values else 0.0

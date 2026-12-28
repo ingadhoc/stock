@@ -1,6 +1,6 @@
 from freezegun import freeze_time
 from odoo import Command
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 
 from .common import TestStockCurrencyValuationCommon
 
@@ -124,3 +124,28 @@ class TestPurchaseValueInCurrency(TestStockCurrencyValuationCommon):
         self._bill(po, self.DAY_1, 10.0)
         self._assert_almost(move.value, 100.0 * self.INVERSE_D1)
         self._assert_almost(move.value_in_currency, 100.0)
+
+    def test_bill_posted_by_a_user_with_billing_only(self):
+        """Without access to the recorded costs, on a product already delivered and with a
+        cost typed before: 1200 a unit at the rate typed on the receipt."""
+        with freeze_time("2023-12-31"):
+            self._product().standard_price = 900.0
+        picking, _receipt = self._purchase_receipt(10, 1000.0, self.INVERSE_D1, self.DAY_1)
+        _picking, delivery = self._delivery(2, self.DAY_2)
+        user = new_test_user(
+            self.env,
+            login="scv_billing",
+            groups="account.group_account_invoice",
+            company_id=self.company.id,
+            company_ids=[Command.set(self.company.ids)],
+        )
+        with freeze_time(self.DAY_3):
+            bill = self.env["account.move"].browse(picking.purchase_id.action_create_invoice()["res_id"])
+            bill.invoice_date = self.DAY_3
+            bill.invoice_line_ids.write({"price_unit": 1200.0, "tax_ids": [Command.clear()]})
+            self.env.flush_all()
+            self.env.invalidate_all()
+            bill.with_user(user).action_post()
+        self.env.invalidate_all()
+        self._assert_almost(delivery.value, -2400.0)
+        self._assert_almost(delivery.value_in_currency, -2.4)
