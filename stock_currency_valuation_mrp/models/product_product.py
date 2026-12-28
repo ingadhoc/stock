@@ -12,15 +12,21 @@ class ProductProduct(models.Model):
         Twin of the propagation in ``mrp_account``'s ``stock.move._set_value``, which only
         looks at the company currency and misses a correction made in currency alone.
         """
+        components = self.filtered(lambda p: p.valuation_currency_id and p.cost_method in ("fifo", "average"))
         boundary = from_date - timedelta(seconds=1) if from_date != datetime.min else from_date
-        consumed_moves = self.env["stock.move"].search(
-            [
-                ("product_id", "in", self.filtered(lambda p: p.cost_method in ("fifo", "average")).ids),
-                ("company_id", "=", self.env.company.id),
-                ("date", ">=", boundary),
-                ("is_out", "=", True),
-                ("raw_material_production_id.state", "=", "done"),
-            ]
+        # sudo: whoever posts the bill of a component may have no access to manufacturing.
+        consumed_moves = (
+            self.env["stock.move"]
+            .sudo()
+            .search(
+                [
+                    ("product_id", "in", components.ids),
+                    ("company_id", "=", self.env.company.id),
+                    ("date", ">=", boundary),
+                    ("is_out", "=", True),
+                    ("raw_material_production_id.state", "=", "done"),
+                ]
+            )
         )
         old_values = {move: move.value_in_currency for move in consumed_moves}
         super()._correct_inventory_valuation_in_currency(from_date)

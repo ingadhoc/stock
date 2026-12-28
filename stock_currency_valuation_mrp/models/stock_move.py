@@ -14,7 +14,8 @@ class StockMove(models.Model):
         like any other purchase (see ``_get_subcontract_service_rate``).
         """
         self.ensure_one()
-        move = self.with_company(self.company_id)
+        # sudo: as the core values a move, whoever posts a bill may not read the order.
+        move = self.sudo().with_company(self.company_id)
         currency = move.valuation_currency_id
         if not currency or not move.production_id or move.product_id.cost_method not in ("fifo", "average"):
             return super()._get_production_value_in_currency()

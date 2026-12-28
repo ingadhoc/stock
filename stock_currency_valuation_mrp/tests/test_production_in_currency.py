@@ -3,7 +3,7 @@ import unittest
 from freezegun import freeze_time
 from odoo import Command
 from odoo.addons.stock_currency_valuation.tests.common import TestStockCurrencyValuationCommon
-from odoo.tests import Form, tagged
+from odoo.tests import Form, new_test_user, tagged
 
 
 @tagged("post_install", "-at_install")
@@ -118,12 +118,15 @@ class TestProductionInCurrency(TestStockCurrencyValuationCommon):
         self.assertEqual(production.state, "done")
         return order, production.move_finished_ids
 
-    def _bill(self, order, date_str, price_unit):
+    def _bill(self, order, date_str, price_unit, user=None):
         with freeze_time(date_str):
             bill = self.env["account.move"].browse(order.action_create_invoice()["res_id"])
             bill.invoice_date = date_str
             bill.invoice_line_ids.write({"price_unit": price_unit, "tax_ids": [Command.clear()]})
-            bill.action_post()
+            self.env.flush_all()
+            self.env.invalidate_all()
+            bill.with_user(user or self.env.user).action_post()
+        self.env.invalidate_all()
         return bill
 
     def test_subcontracted_service_at_the_receipt_rate(self):
@@ -206,3 +209,25 @@ class TestProductionInCurrency(TestStockCurrencyValuationCommon):
 
         self._assert_almost(move.value, 2400.0)
         self._assert_almost(move.value_in_currency, 2.4)
+
+    def test_component_billed_by_a_user_without_manufacturing(self):
+        """Posting the bill of a product already delivered asks for no access to the
+        manufacturing orders, with or without a second currency."""
+        user = new_test_user(
+            self.env,
+            login="scv_mrp_billing",
+            groups="account.group_account_invoice",
+            company_id=self.company.id,
+            company_ids=[Command.set(self.company.ids)],
+        )
+        for currency, value_in_currency in ((self.secondary_currency, -2.4), (self.env["res.currency"], 0.0)):
+            with self.subTest(currency=currency.name):
+                self.fifo_category.with_company(self.company).valuation_currency_id = currency
+                self.product = self._finished_product("Tabla", self.fifo_category)
+                picking, _receipt = self._purchase_receipt(10, 1000.0, self.INVERSE_D1, self.DAY_1)
+                _picking, delivery = self._delivery(2, self.DAY_2)
+
+                self._bill(picking.purchase_id, self.DAY_3, 1200.0, user=user)
+
+                self._assert_almost(delivery.value, -2400.0)
+                self._assert_almost(delivery.value_in_currency, value_in_currency)
