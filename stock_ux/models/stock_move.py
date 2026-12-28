@@ -58,7 +58,7 @@ class StockMove(models.Model):
         """``_check_quantity`` is core's own method, which it calls at the end of
         ``_action_done`` to guard that a serial number holds a single unit: naming our
         constraint the same left that guard out of every move."""
-        precision = self.env["decimal.precision"].precision_get("Product Unit of Measure")
+        precision = self.env["decimal.precision"].precision_get("Product Unit")
         if any(
             self.filtered(
                 lambda x: x.picking_id.picking_type_id.block_additional_quantity
