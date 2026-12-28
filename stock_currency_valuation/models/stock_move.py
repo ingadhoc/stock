@@ -194,6 +194,9 @@ class StockMove(models.Model):
                     move.value_in_currency = base_value_in_currency + lc_value_in_currency
                 else:
                     base_value_in_currency = move._get_purchase_value_in_currency(base_value)
+                    if base_value_in_currency is None and std_price_in_currency and move._is_valued_at_cost():
+                        # Back from a consumption location, for instance: at cost in both.
+                        base_value_in_currency = move._get_valued_qty() * std_price_in_currency
                     if base_value_in_currency is None:
                         base_value_in_currency = move._convert_to_valuation_currency(base_value, move.date)
                     move.value_in_currency = base_value_in_currency + lc_value_in_currency
@@ -203,6 +206,22 @@ class StockMove(models.Model):
             self.env["product.product"].with_context(skip_standard_price_in_currency=False).browse(
                 product_ids
             ).with_company(company_id)._update_standard_price()
+
+    def _is_valued_at_cost(self):
+        """Whether the company value of this incoming move is the cost of the product:
+        none of the previous sources of ``_get_value_data`` values it."""
+        self.ensure_one()
+        quantity = self._get_valued_qty()
+        return not any(
+            get_value(quantity)["quantity"]
+            for get_value in (
+                self._get_value_from_account_move,
+                self._get_value_from_production,
+                self._get_value_from_quotation,
+                self._get_value_from_returns,
+                self._get_value_from_previous_company,
+            )
+        )
 
     def _create_account_move(self):
         account_moves = super()._create_account_move()

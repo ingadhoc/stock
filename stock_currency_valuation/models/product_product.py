@@ -2,6 +2,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 
 from odoo import api, fields, models
+from odoo.addons.stock_account.models.product import FifoCandidate
 from odoo.fields import Domain
 
 
@@ -155,30 +156,19 @@ class productProduct(models.Model):
     def _correct_inventory_valuation(self, from_date):
         """Follow the core replay in the secondary currency.
 
-        FIFO keeps the 19 criterion (no layers in currency), so a corrected outgoing move
-        moves its amount in currency in the same proportion as its company value.
+        Each currency replays its own values: a correction in company currency only leaves
+        the amounts in currency as they were, and the other way around.
         """
         products = self.filtered(lambda p: p.valuation_currency_id and not p.lot_valuated)
         boundary = from_date - timedelta(seconds=1) if from_date != datetime.min else from_date
-        moves_by_product = products.filtered(
-            lambda p: p.cost_method == "fifo"
-        )._get_stock_moves_with_valuation_by_product(boundary)
-        old_fifo_values = {
-            move.id: move.value for moves in moves_by_product.values() for move in moves.filtered("is_out")
-        }
         changed_moves = super()._correct_inventory_valuation(from_date)
         for cost_method, method_products in products.grouped("cost_method").items():
             if cost_method == "standard":
                 method_products._run_standard_in_currency(at_date=from_date, correction=True)
             elif cost_method == "average":
                 method_products._run_avco_in_currency(at_date=from_date, correction=True)
-        for move in changed_moves.filtered(lambda m: m.id in old_fifo_values):
-            old_value = old_fifo_values[move.id]
-            if old_value:
-                move.value_in_currency = move.value_in_currency * move.value / old_value
             else:
-                product = move.product_id.with_company(move.company_id)
-                move.value_in_currency = move._get_valued_qty(signed=True) * product.standard_price_in_currency
+                method_products._run_fifo_in_currency(at_date=from_date, correction=True)
         if products:
             self.env["stock.move"].search(
                 [
@@ -225,13 +215,17 @@ class productProduct(models.Model):
                     move.value_in_currency = move._get_valued_qty(signed=True) * std_price
         return std_price_by_product_id, value_by_product_id
 
-    def _run_fifo_in_currency(self, at_date=None, lot=None):
-        """Twin of ``_run_fifo`` (without ``correction``): the remaining FIFO layers at their
-        own ``value_in_currency``.
+    def _run_fifo_in_currency(self, at_date=None, lot=None, correction=False):
+        """Twin of ``_run_fifo``: the remaining FIFO layers at their own
+        ``value_in_currency``. With ``correction`` it rewrites the amount in currency of the
+        outgoing moves after ``at_date`` (see ``_replay_fifo_in_currency``).
 
         Converting the company-currency value instead applies one rate to layers that came
         in at different rates.
         """
+        if at_date and correction and at_date != datetime.min:
+            at_date = at_date - timedelta(seconds=1)
+        stack_by_product_id = defaultdict(list)
         std_price_in_currency_by_product_id = {}
         value_in_currency_by_product_id = {}
         products = self.sudo()._with_valuation_context()
@@ -249,21 +243,71 @@ class productProduct(models.Model):
                     std_price = last_in.value_in_currency / last_in_qty if last_in_qty else std_price
                 std_price_in_currency_by_product_id[product.id] = std_price
                 value_in_currency_by_product_id[product.id] = quantity * std_price
+                stack_by_product_id[product.id] = [FifoCandidate(quantity, quantity * std_price)]
                 continue
             fifo_stack, qty_on_first_move = product._get_fifo_stack(lot=lot, at_date=at_date)
             value = 0
             for index, move in enumerate(fifo_stack):
-                if index == 0 and qty_on_first_move:
-                    full_qty = move._get_valued_qty()
-                    value += move.value_in_currency * qty_on_first_move / full_qty if full_qty else 0
-                elif lot:
-                    full_qty = move._get_valued_qty()
-                    value += move.value_in_currency * move._get_valued_qty(lot=lot) / full_qty if full_qty else 0
-                else:
-                    value += move.value_in_currency
+                full_qty = move._get_valued_qty()
+                layer_qty = qty_on_first_move if index == 0 and qty_on_first_move else move._get_valued_qty(lot=lot)
+                layer_value = move.value_in_currency * layer_qty / full_qty if full_qty else 0
+                value += layer_value
+                stack_by_product_id[product.id].append(FifoCandidate(layer_qty, layer_value))
             std_price_in_currency_by_product_id[product.id] = value / quantity if quantity else std_price
             value_in_currency_by_product_id[product.id] = value
+        if correction:
+            self._replay_fifo_in_currency(at_date, stack_by_product_id, std_price_in_currency_by_product_id)
         return std_price_in_currency_by_product_id, value_in_currency_by_product_id
+
+    def _replay_fifo_in_currency(self, at_date, stack_by_product_id, unit_price_by_product_id):
+        """Twin of the replay of ``_run_fifo``: the moves after ``at_date`` on top of the
+        layers on hand at that date, all of them at their amount in currency.
+
+        MAINTENANCE NOTE: follows ``stock_account/models/product.py::_run_fifo`` (v20.0),
+        without lots, which this module does not value. Re-sync on Odoo upgrades.
+        """
+        moves_by_product = self._get_stock_moves_with_valuation_by_product(at_date)
+        price_history_by_product = self._get_std_price_history_by_product(at_date)
+        for product in self:
+            stack = stack_by_product_id[product.id]
+            unit_price = unit_price_by_product_id.get(product.id, product.standard_price_in_currency)
+            price_changes = iter(price_history_by_product.get(product, self.env["product.value"]))
+            next_change = next(price_changes, None)
+            for move in moves_by_product.get(product, self.env["stock.move"]):
+                while next_change and next_change.date <= move.date:
+                    unit_price = next_change.value_in_currency
+                    stack[:] = [FifoCandidate(c.quantity, c.quantity * unit_price, c.out_move) for c in stack]
+                    next_change = next(price_changes, None)
+                quantity = move._get_valued_qty()
+                if move.is_in:
+                    unit_price = move.value_in_currency / quantity if quantity else unit_price
+                    # What was delivered without stock takes the price of this receipt.
+                    while quantity > 0 and stack and stack[0].quantity < 0:
+                        shortage = stack.pop(0)
+                        filled = min(-shortage.quantity, quantity)
+                        if shortage.out_move:
+                            old_unit_price = shortage.value / shortage.quantity
+                            shortage.out_move.value_in_currency += filled * (old_unit_price - unit_price)
+                        quantity -= filled
+                        remaining = shortage.quantity + filled
+                        if remaining < 0:
+                            stack.insert(0, FifoCandidate(remaining, remaining * unit_price, shortage.out_move))
+                    if quantity > 0:
+                        stack.append(FifoCandidate(quantity, quantity * unit_price))
+                elif move.is_out:
+                    out_value = 0
+                    while quantity > 0 and stack and stack[0].quantity > 0:
+                        layer = stack.pop(0)
+                        consumed = min(layer.quantity, quantity)
+                        consumed_value = layer.value * consumed / layer.quantity
+                        if layer.quantity > quantity:
+                            stack.insert(0, FifoCandidate(layer.quantity - consumed, layer.value - consumed_value))
+                        out_value += consumed_value
+                        quantity -= consumed
+                    if quantity > 0:
+                        out_value += quantity * unit_price
+                        stack.append(FifoCandidate(-quantity, -quantity * unit_price, move))
+                    move.value_in_currency = -out_value
 
     def _get_fifo_value_in_currency(self, quantity, lot=None, stack_size_extra_qty=0):
         """Twin of ``_get_fifo_value``: the value in currency of the next outgoing

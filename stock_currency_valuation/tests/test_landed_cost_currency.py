@@ -129,6 +129,15 @@ class TestLandedCostCurrency(TestStockCurrencyValuationCommon):
         self.assertAlmostEqual(product.total_value_in_currency, 10.00 + expected_value_in_currency, places=2)
         self.assertAlmostEqual(product.standard_price_in_currency, avg_before, places=2)
 
+    def test_lc_on_out_move_shows_both_currencies_with_the_same_sign(self):
+        self._purchase_receipt(qty=10, price_unit=1000, inverse_rate=self.INVERSE_D1, date_str=self.DAY_1)
+        delivery, _move = self._delivery(qty=4, date_str=self.DAY_1)
+        lc = self._landed_cost(picking=delivery, amount=200, inverse_rate=self.INVERSE_D1, date_str=self.DAY_1)
+        line = lc.valuation_adjustment_lines
+        self._assert_almost(line.former_cost, 4000)
+        self._assert_almost(line.former_cost_in_currency, 4.0)
+        self._assert_almost(line.final_cost_in_currency, 4.2)
+
     def test_lc_original_value_in_currency_is_the_move_value(self):
         """The "Valuation Adjustments" table shows, in currency, the value the move had:
         the receipt at its own rate, not the receipt converted again at the rate of the

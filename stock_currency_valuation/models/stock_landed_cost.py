@@ -51,7 +51,8 @@ class StockLandedCost(models.Model):
         moves = self.env["stock.move"].browse([vals["move_id"] for vals in lines])
         for vals, move in zip(lines, moves, strict=True):
             if move.with_company(self.company_id).valuation_currency_id:
-                vals["former_cost_in_currency"] = move.value_in_currency
+                # Positive also for an outgoing move, like the core's ``former_cost``.
+                vals["former_cost_in_currency"] = -move.value_in_currency if move.is_out else move.value_in_currency
         return lines
 
 

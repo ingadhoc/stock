@@ -1,8 +1,57 @@
+from freezegun import freeze_time
+from odoo import Command
+
 from .common import TestStockCurrencyValuationCommon
 
 
 class TestDeliveryAndReturn(TestStockCurrencyValuationCommon):
     """Tests de Op 4 (entrega) y Op 5 (devolución) — TESTING.md."""
+
+    def _transfer(self, source, destination, qty, date_str):
+        with freeze_time(date_str):
+            picking = self.env["stock.picking"].create(
+                {
+                    "picking_type_id": self.warehouse.int_type_id.id,
+                    "location_id": source.id,
+                    "location_dest_id": destination.id,
+                    "move_ids": [
+                        Command.create(
+                            {
+                                "product_id": self.product.id,
+                                "product_uom_qty": qty,
+                                "uom_id": self.uom_unit.id,
+                                "location_id": source.id,
+                                "location_dest_id": destination.id,
+                            }
+                        )
+                    ],
+                }
+            )
+            picking.action_confirm()
+            move = picking.move_ids
+            move.quantity = qty
+            move.picked = True
+            picking.button_validate()
+            self.assertEqual(picking.state, "done")
+        return picking, move
+
+    def test_back_from_a_consumption_location(self):
+        """What comes back from a consumption location comes in at cost in both
+        currencies, with a return or with a transfer of its own, not at today's rate."""
+        location = self.env["stock.location"].create(
+            {"name": "SCV Consumption", "usage": "inventory", "company_id": self.company.id}
+        )
+        self._purchase_receipt(10, 1000, self.INVERSE_D1, self.DAY_1)
+        picking, out_move = self._transfer(self.stock_location, location, 4, self.DAY_2)
+        self._assert_almost(out_move.value_in_currency, -4.0)
+
+        _picking, back_move = self._transfer(location, self.stock_location, 2, self.DAY_3)
+        self._assert_almost(back_move.value, 2000)
+        self._assert_almost(back_move.value_in_currency, 2.0)
+
+        _picking, return_move = self._return(picking, 2, self.DAY_3)
+        self._assert_almost(return_move.value, 2000)
+        self._assert_almost(return_move.value_in_currency, 2.0)
 
     def _seed_two_receipts(self):
         """Estado base para Op 4/5: 20 unid, total_value_in_currency = 30.17, avg ≈ 1.51."""
