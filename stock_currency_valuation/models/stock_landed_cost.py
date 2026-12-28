@@ -93,11 +93,12 @@ class StockValuationAdjustmentLines(models.Model):
     def _get_currency_rate(self):
         """Return the effective rate to convert from company currency to valuation currency.
 
-        If a manual rate is set on the landed cost, use it. Otherwise the rate of the date
-        of the landed cost, not today's: recomputing later would take another rate.
+        If a manual rate is set on the landed cost, use it, but only for a line in the
+        currency of the landed cost. Otherwise the rate of the date of the landed cost, not
+        today's: recomputing later would take another rate.
         """
         self.ensure_one()
-        if self.cost_id.currency_rate:
+        if self.cost_id.currency_rate and self.valuation_currency_id == self.cost_id.valuation_currency_id:
             return self.cost_id.currency_rate
         if not self.valuation_currency_id or self.valuation_currency_id == self.currency_id:
             return 1.0

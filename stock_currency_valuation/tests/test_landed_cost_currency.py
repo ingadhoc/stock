@@ -195,3 +195,22 @@ class TestLandedCostCurrency(TestStockCurrencyValuationCommon):
         line = lc.valuation_adjustment_lines - plain_line
         self.assertEqual(line.valuation_currency_id, self.secondary_currency)
         self._assert_almost(line.former_cost_in_currency, 10.0)
+
+    def test_manual_rate_only_for_the_currency_of_the_landed_cost(self):
+        """Receipts valued in two currencies: the manual rate of the landed cost belongs to
+        none of them, so each line takes the rate of its own currency at that date."""
+        other_currency = self.env["res.currency"].create({"name": "SCX", "symbol": "x", "rounding": 0.01})
+        self.env["res.currency.rate"].create(
+            {"name": "2023-12-31", "rate": 1 / 100, "currency_id": other_currency.id, "company_id": self.company.id}
+        )
+        picking, _move = self._purchase_receipt(10, 1000.0, self.INVERSE_D1, self.DAY_1)
+        other_category = self.category.copy({"name": "Avco in another currency"})
+        other_category.with_company(self.company).valuation_currency_id = other_currency
+        self.product = self.product.copy({"categ_id": other_category.id})
+        other_picking, _move = self._purchase_receipt(10, 1000.0, 0, self.DAY_1)
+        lc = self._landed_cost(
+            picking=picking | other_picking, amount=1200, inverse_rate=self.INVERSE_D2, date_str=self.DAY_2
+        )
+        line = lc.valuation_adjustment_lines.filtered(lambda line: line.product_id == self.product)
+        self.assertEqual(line.valuation_currency_id, other_currency)
+        self._assert_almost(line._get_currency_rate(), 1 / 100, places=6)

@@ -181,7 +181,7 @@ class StockMove(models.Model):
                 elif not move.picking_id:
                     # Ajustes sin picking (inventario, scrap, producción): al AVCO vigente.
                     move.value_in_currency = move._get_valued_qty() * std_price_in_currency
-                elif move.origin_returned_move_id.is_out:
+                elif move._is_valued_from_customer_return():
                     # A customer return comes back at the value it went out with, as the
                     # core does in company currency (_get_value_from_returns).
                     origin_move = move.origin_returned_move_id
@@ -212,6 +212,24 @@ class StockMove(models.Model):
             self.env["product.product"].with_context(skip_standard_price_in_currency=False).browse(
                 product_ids
             ).with_company(company_id)._update_standard_price()
+
+    def _get_layer_value_in_currency(self):
+        """Value in currency of this incoming move as a FIFO layer.
+
+        A receipt done before its category had a secondary currency holds none: it is
+        converted at the rate of that receipt. A manual adjustment to zero is kept.
+        """
+        self.ensure_one()
+        if self.value_in_currency or not self.value or self._get_manual_value_in_currency() is not None:
+            return self.value_in_currency
+        return self._convert_to_valuation_currency(self.value, self.date)
+
+    def _is_valued_from_customer_return(self):
+        """Whether the core values this move from the delivery it returns. A purchase order
+        line goes first there (see ``_get_value_data``): goods sent back to the vendor and
+        received again are valued as a purchase."""
+        self.ensure_one()
+        return not self.purchase_line_id and self.origin_returned_move_id.is_out
 
     def _get_production_value_in_currency(self):
         """Value in currency of a move produced by a manufacturing order, without landed

@@ -97,10 +97,12 @@ Archivos:
   - `value_manual_in_currency` (compute + inverse)
 - En `_set_value` calcula `value_in_currency`, en este orden:
   - ajuste manual (`product.value` del movimiento): manda sobre todo lo demás.
-  - salida FIFO: las mismas capas que consume el core, a su propio valor en moneda.
+  - salida FIFO: las mismas capas que consume el core, a su propio valor en moneda Una capa recibida
+    antes de ponerle moneda a la categoría se convierte a la cotización de su recepción.
   - otra salida: `-qty × standard_price_in_currency` (costo vigente), negativo como `value`.
   - ajuste sin picking: `qty × standard_price_in_currency`.
   - devolución de cliente: el valor en moneda con que salió, proporcional a la cantidad.
+    Lo devuelto al proveedor y vuelto a recibir se valúa como la compra.
   - compra en la moneda de valuación: el importe de la compra, de la factura o, sin
     factura, de la orden.
   - picking con cotización manual: `value × currency_rate`.
