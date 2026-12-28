@@ -1,6 +1,6 @@
 {
     "name": "Stock currency valuation - Manufacturing",
-    "version": "19.0.1.0.0",
+    "version": "20.0.1.0.0",
     "category": "Warehouse Management",
     "sequence": 14,
     "summary": "Valuá lo fabricado en la moneda secundaria con el valor en esa moneda de lo consumido.",
