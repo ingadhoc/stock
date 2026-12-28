@@ -55,8 +55,7 @@ class TestSerialQuantity(TransactionCase):
         # must not refuse an adjustment: it has no operation type.
         self.assertIn(self.lot.name, str(error.exception))
 
-    def test_a_transfer_still_cannot_exceed_the_initial_demand(self):
-        """The constraint of the module keeps working under its own name."""
+    def _create_blocked_transfer(self):
         picking_type = self.env.ref("stock.picking_type_out")
         picking_type.block_additional_quantity = True
         picking = self.env["stock.picking"].create(
@@ -79,7 +78,21 @@ class TestSerialQuantity(TransactionCase):
             }
         )
         picking.action_confirm()
+        return picking
+
+    def test_a_transfer_still_cannot_exceed_the_initial_demand(self):
+        """The constraint of the module keeps working under its own name."""
+        picking = self._create_blocked_transfer()
 
         with self.assertRaises(ValidationError) as error:
             picking.move_ids.quantity = 2
+        self.assertIn("initial demand", str(error.exception))
+
+    def test_a_small_excess_follows_the_product_unit_digits(self):
+        """An excess below 0.005 is refused when Product Unit has 3 digits."""
+        self.env.ref("uom.decimal_product_uom").digits = 3
+        picking = self._create_blocked_transfer()
+
+        with self.assertRaises(ValidationError) as error:
+            picking.move_ids.quantity = 1.004
         self.assertIn("initial demand", str(error.exception))
