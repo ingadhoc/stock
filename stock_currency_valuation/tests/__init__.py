@@ -2,3 +2,4 @@ from . import test_revaluation_in_currency
 from . import test_zero_cost_receipt
 from . import test_currency_cost_paths
 from . import test_category_change
+from . import test_price_difference_entry
