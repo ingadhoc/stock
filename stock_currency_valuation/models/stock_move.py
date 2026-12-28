@@ -178,18 +178,19 @@ class StockMove(models.Model):
                     # "OUT preserva el AVCO" (ver stock.landed.cost.picking_ids: un LC puede
                     # linkearse a un move OUT sin restricción de dirección).
                     move.value_in_currency = -move._get_valued_qty() * std_price_in_currency
-                elif not move.picking_id:
-                    # Ajustes sin picking (inventario, scrap, producción): al AVCO vigente.
-                    move.value_in_currency = move._get_valued_qty() * std_price_in_currency
-                elif move._is_valued_from_customer_return():
-                    # A customer return comes back at the value it went out with, as the
-                    # core does in company currency (_get_value_from_returns).
+                elif move._is_valued_from_return():
+                    # A customer return, or a component of an unbuild order, comes back at
+                    # the value it went out with, as the core does in company currency
+                    # (_get_value_from_returns).
                     origin_move = move.origin_returned_move_id
                     origin_qty = origin_move._get_valued_qty()
                     base_value_in_currency = (
                         abs(origin_move.value_in_currency) * move._get_valued_qty() / origin_qty if origin_qty else 0
                     )
                     move.value_in_currency = base_value_in_currency + lc_value_in_currency
+                elif not move.picking_id:
+                    # Ajustes sin picking (inventario, scrap, producción): al AVCO vigente.
+                    move.value_in_currency = move._get_valued_qty() * std_price_in_currency
                 elif move._is_purchase_in_valuation_currency():
                     # The amount in currency is the purchase's own, from the bill or the
                     # order; a manual rate on the receipt only moves the company amount
@@ -224,12 +225,18 @@ class StockMove(models.Model):
             return self.value_in_currency
         return self._convert_to_valuation_currency(self.value, self.date)
 
-    def _is_valued_from_customer_return(self):
-        """Whether the core values this move from the delivery it returns. A purchase order
-        line goes first there (see ``_get_value_data``): goods sent back to the vendor and
-        received again are valued as a purchase."""
+    def _is_valued_from_return(self):
+        """Whether the core values this move from the outgoing move it returns: a delivery,
+        or a component back from an unbuild order. A purchase order line goes first there
+        (see ``_get_value_data``): goods sent back to the vendor and received again are
+        valued as a purchase."""
         self.ensure_one()
-        return not self.purchase_line_id and self.origin_returned_move_id.is_out
+        origin_move = self.origin_returned_move_id
+        if self.purchase_line_id or not origin_move.is_out:
+            return False
+        # A component consumed before the category had a secondary currency holds no value
+        # in it: back at the cost in force, not at zero.
+        return bool(self.picking_id or origin_move.value_in_currency)
 
     def _get_production_value_in_currency(self):
         """Value in currency of a move produced by a manufacturing order, without landed

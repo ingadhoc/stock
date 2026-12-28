@@ -261,3 +261,24 @@ class TestProductionInCurrency(TestStockCurrencyValuationCommon):
         self._assert_almost(production.move_raw_ids.value_in_currency, -4.0)
         self._assert_almost(production.move_finished_ids.value, 2000.0)
         self._assert_almost(production.move_finished_ids.value_in_currency, 2.0)
+
+    def test_unbuilt_component_comes_back_at_the_value_it_went_out_with(self):
+        """The component goes out at USD 1 a unit and its cost changes before the unbuild:
+        it comes back at USD 1 a unit, as the core does in company currency."""
+        for category in (self.fifo_category, self.category):
+            with self.subTest(cost_method=category.property_cost_method):
+                self.product = self._finished_product(f"Tabla {category.property_cost_method}", category)
+                self._purchase_receipt(2, 1000.0, self.INVERSE_D1, self.DAY_1)
+                production = self._produce(self._finished_product("Mesa", category))
+                self._purchase_receipt(2, 5000.0, self.INVERSE_D1, "2024-01-04")
+
+                with freeze_time("2024-01-05"):
+                    unbuild = Form(self.env["mrp.unbuild"])
+                    unbuild.mo_id = production
+                    unbuild = unbuild.save()
+                    unbuild.action_validate()
+
+                move = unbuild.produce_line_ids.filtered(lambda m: m.product_id == self.product)
+                self._assert_almost(move.value, 2000.0)
+                self._assert_almost(move.value_in_currency, 2.0)
+                self._assert_almost(self._product().total_value_in_currency, 12.0)

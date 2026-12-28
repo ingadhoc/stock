@@ -97,12 +97,14 @@ Archivos:
   - `value_manual_in_currency` (compute + inverse)
 - En `_set_value` calcula `value_in_currency`, en este orden:
   - ajuste manual (`product.value` del movimiento): manda sobre todo lo demás.
-  - salida FIFO: las mismas capas que consume el core, a su propio valor en moneda Una capa recibida
-    antes de ponerle moneda a la categoría se convierte a la cotización de su recepción.
+  - salida FIFO: las mismas capas que consume el core, a su propio valor en moneda.
+    Una capa recibida antes de ponerle moneda a la categoría se convierte a la cotización
+    de su recepción.
   - otra salida: `-qty × standard_price_in_currency` (costo vigente), negativo como `value`.
+  - devolución de cliente, o componente que vuelve al desarmar una fabricación: el valor
+    en moneda con que salió, proporcional a la cantidad. Lo devuelto al proveedor y vuelto
+    a recibir se valúa como la compra.
   - ajuste sin picking: `qty × standard_price_in_currency`.
-  - devolución de cliente: el valor en moneda con que salió, proporcional a la cantidad.
-    Lo devuelto al proveedor y vuelto a recibir se valúa como la compra.
   - compra en la moneda de valuación: el importe de la compra, de la factura o, sin
     factura, de la orden.
   - picking con cotización manual: `value × currency_rate`.
@@ -258,6 +260,11 @@ valor previo y el delta en moneda—, pero el reporte de valuación de inventari
 (`account.stock.valuation.report`) sigue mostrando sólo la moneda de compañía. El módulo
 solo extiende su criterio de revalorización: un ajuste que movió solo el valor en moneda
 también cuenta.
+
+### Los productos valuados por lote no se valúan en la moneda secundaria
+
+Las salidas de un producto con valuación por lote o número de serie quedan en 0 en moneda,
+aunque su categoría la tenga. Lo que se fabrica con ese producto entra sin ese valor.
 
 ### Una cuenta de valuación con dos monedas secundarias queda en moneda de compañía
 

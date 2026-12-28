@@ -20,7 +20,11 @@ Lo fabricado entra, en la moneda secundaria, al valor en esa moneda de lo que co
 
 En una subcontratación el costo extra es el servicio del subcontratista y se valúa como cualquier compra: a la cotización de su recepción o, si la compra está en la moneda secundaria, a su propio importe. Si después se factura a otro precio, el valor en moneda del terminado se actualiza.
 
-Si el valor en moneda de un componente cambia después de producir (una factura, un costo en destino o un ajuste manual solo en la moneda), el cambio llega a lo que se fabricó con él y a sus entregas.
+Si el valor en moneda de un componente cambia después de producir (una factura, un costo en destino o un ajuste manual solo en la moneda), el cambio llega a lo que se fabricó con él y a sus entregas. Si cambia el método de costo de su categoría, lo ya fabricado queda como está, igual que en la moneda de la compañía.
+
+Al desarmar una fabricación, los componentes vuelven al valor en moneda con que salieron.
+
+Limitación: un componente valuado por lote o número de serie sale en 0 en la moneda secundaria, así que el terminado entra sin ese valor.
 
 Installation
 ============
