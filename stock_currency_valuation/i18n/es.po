@@ -7,10 +7,10 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: Odoo Server 18.0+e\n"
+"Project-Id-Version: Odoo Server 20.0+e\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-03 13:51+0000\n"
-"PO-Revision-Date: 2026-12-03 13:51+0000\n"
+"POT-Creation-Date: 2026-12-28 14:51+0000\n"
+"PO-Revision-Date: 2026-12-28 14:51+0000\n"
 "Last-Translator: Juan José Scarafía <scarafia.juanjose@gmail.com>, 2025\n"
 "Language-Team: Spanish (https://app.transifex.com/adhoc/teams/46451/es/)\n"
 "Language: es\n"
@@ -53,7 +53,7 @@ msgid ""
 "#. **Valuation currency per category.** Every product of the category also computes its cost and inventory value in that currency, with standard, average or FIFO cost.\n"
 "#. **Value in currency** on stock moves, quants, value adjustments, the average cost report and the landed costs (original, additional and final cost).\n"
 "#. **Purchases.** A receipt from a purchase in the valuation currency takes the purchase amount, from the bill or, while not billed, from the order. The rate of the receipt can be typed by hand: it sets the company amount while the receipt is not billed; once billed, the bill rules. A purchase in another currency is converted with the rate of the receipt or, without it, at the bill date (the receipt date while not billed).\n"
-"#. **Outgoing moves** are valued at the cost in currency (standard and average) or at the layers they consume (FIFO), with a negative value as in company currency. A customer return comes back at the value it went out with.\n"
+"#. **Outgoing moves** are valued at the cost in currency (standard and average) or at the layers they consume (FIFO), with a negative value as in company currency. A customer return, or a component of an unbuild order, comes back at the value it went out with. Products valued by lot or serial number are not valued in currency when they go out.\n"
 "#. **Journal entries with amount in currency** on the stock valuation line of: moves to or from a location with its own valuation account, landed costs, the cost of goods sold of the customer invoice (the expense line stays in company currency), the price difference of a standard cost product billed in the valuation currency, the inventory closing (one line per product) with its accruals, and the valuation wizard.\n"
 "#. **Replenishment:** adds the \"Average Cost in Currency\" replenishment base cost.\n"
 "\n"
@@ -259,7 +259,7 @@ msgstr "Variación en moneda"
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_quant__display_name
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_valuation_adjustment_lines__display_name
 msgid "Display Name"
-msgstr "Nombre en pantalla"
+msgstr "Nombre para mostrar"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_landed_cost__inverse_currency_rate
@@ -331,7 +331,7 @@ msgstr "Producto"
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_product_category
 msgid "Product Category"
-msgstr "Categoría de producto"
+msgstr "Categoría del producto"
 
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_product_value
@@ -341,7 +341,7 @@ msgstr "Valor del producto"
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_product_product
 msgid "Product Variant"
-msgstr "Variante de producto"
+msgstr "Variante del producto"
 
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_stock_quant
@@ -385,7 +385,7 @@ msgid ""
 "recorded supplier price, or a value entered manually."
 msgstr ""
 "Origen del costo de reposición: el precio del proveedor principal, el último"
-" precio de proveedor registrado o un valor ingresado manualmente."
+" precio de proveedor cargado, o un valor ingresado manualmente."
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_stock_move__standard_price_in_currency
@@ -395,12 +395,12 @@ msgstr "Costo estándar en moneda"
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_stock_avco_report
 msgid "Stock AVCO Justifier"
-msgstr "Justificador AVCO de stock"
+msgstr "Justificador de AVCO de inventario"
 
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_stock_landed_cost
 msgid "Stock Landed Cost"
-msgstr "Coste en destino"
+msgstr "Costo en destino de existencias"
 
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_stock_move
@@ -451,7 +451,7 @@ msgstr "Total del asiento a publicar, en la moneda secundaria de valoración."
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_stock_picking
 msgid "Transfer"
-msgstr "Traslado"
+msgstr "Transferir"
 
 #. module: stock_currency_valuation
 #: model_terms:ir.ui.view,arch_db:stock_currency_valuation.stock_avco_report_view_list_inherit_currency
@@ -461,7 +461,7 @@ msgstr "Costo unitario en moneda"
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_stock_valuation_adjustment_lines
 msgid "Valuation Adjustment Line"
-msgstr "Líneas de ajuste de valoración"
+msgstr "Línea de ajuste de valuación"
 
 #. module: stock_currency_valuation
 #: model:ir.model.fields,field_description:stock_currency_valuation.field_product_value__valuation_currency_id
@@ -476,12 +476,12 @@ msgstr "Moneda de valoración"
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_stock_move_valuation
 msgid "Value Stock Moves"
-msgstr "Valorizar movimientos de stock"
+msgstr "Valuar Movimientos de Stock"
 
 #. module: stock_currency_valuation
 #: model:ir.model,name:stock_currency_valuation.model_stock_move_valuation_line
 msgid "Value Stock Moves Line"
-msgstr "Línea de valorización de movimientos de stock"
+msgstr "Línea de Valuación de Movimientos de Stock"
 
 #. module: stock_currency_valuation
 #: model_terms:ir.ui.view,arch_db:stock_currency_valuation.product_value_view_search_inherit
