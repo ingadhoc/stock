@@ -102,3 +102,23 @@ class TestProductionInCurrency(TransactionCase):
         self.assertAlmostEqual(byproduct_layer.value, 575.0, places=2)
         self.assertAlmostEqual(byproduct_layer.value_in_currency, 0.55, places=2)
         self.assertAlmostEqual(byproduct.standard_price_in_currency, 0.55 / 3, places=4)
+
+    def test_recompute_keeps_the_produced_value_in_currency(self):
+        """The layer recompute values a produced layer like the order did, not at the rate of the day."""
+        if "stock.valuation.layer.recompute" not in self.env:
+            self.skipTest("stock_currency_valuation_recompute is not installed")
+        finished = self._new_product("Mesa", self.categories["average"])
+        production = self._produce(finished)
+
+        recompute = self.env["stock.valuation.layer.recompute"].create(
+            {"company_id": self.company.id, "product_id": finished.id}
+        )
+        recompute.action_compute_lines()
+
+        line = recompute.line_ids.filtered(
+            lambda x: x.layer_id == production.move_finished_ids.stock_valuation_layer_ids
+        )
+        # It used to take it back to 2000 / 1500 = 1.33
+        self.assertAlmostEqual(line.new_value_in_currency, 2.0, places=2)
+        self.assertFalse(line.need_changes)
+        self.assertAlmostEqual(recompute.final_amount_in_currency, 2.0, places=2)

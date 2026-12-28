@@ -145,6 +145,24 @@ class StockValuationLayerRecompute(models.Model):
             rate_type,
         ]
 
+    def _prepare_layer_values(self, svl):
+        """New values of a layer valued from its own unit cost.
+
+        A produced layer keeps the price in currency stock_currency_valuation_mrp gave its move.
+        """
+        move = svl.stock_move_id
+        if svl.quantity > 0 and "price_unit_in_currency" in move._fields and move.price_unit_in_currency:
+            unit_cost_in_currency = move.price_unit_in_currency
+            return [svl.unit_cost, svl.value, unit_cost_in_currency, unit_cost_in_currency * svl.quantity, "production"]
+        return self._prepare_new_values(
+            from_currency_id=self.company_id.currency_id,
+            to_currency_id=self.valuation_currency_id,
+            qty=svl.quantity,
+            unit_cost=svl.unit_cost,
+            layer_date=svl.create_date,
+            manual_currency_rate=svl.manual_currency_rate,
+        )
+
     def _get_pdiff_quantity(self, svl):
         """Quantity a vendor bill corrected; guessed from company values for layers created before it was stored."""
         if svl.pdiff_quantity:
@@ -431,14 +449,7 @@ class StockValuationLayerRecompute(models.Model):
 
             else:
                 new_unit_cost, new_value, new_unit_cost_in_currency, new_value_in_currency, description = (
-                    self._prepare_new_values(
-                        from_currency_id=self.company_id.currency_id,
-                        to_currency_id=self.valuation_currency_id,
-                        qty=svl_id.quantity,
-                        unit_cost=svl_id.unit_cost,
-                        layer_date=svl_id.create_date,
-                        manual_currency_rate=svl_id.manual_currency_rate,
-                    )
+                    self._prepare_layer_values(svl_id)
                 )
                 standard_price = self._get_standard_price(new_value, standard_price, quantity_at_time, svl_id.quantity)
                 standard_price_in_currency = self._get_standard_price(
