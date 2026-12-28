@@ -4,6 +4,11 @@ from odoo import models
 class AccountMove(models.Model):
     _inherit = "account.move"
 
+    def _create_cogs_lines(self):
+        lines = super()._create_cogs_lines()
+        lines.cogs_origin_id._sync_cogs_amount_currency()
+        return lines
+
     def _get_price_difference_lines_vals(self):
         """The price difference of a standard cost product takes the difference in the
         valuation currency off the stock valuation account too, when the bill is in that

@@ -175,7 +175,7 @@ class productProduct(models.Model):
                     ("product_id", "in", products.ids),
                     ("company_id", "=", self.env.company.id),
                     ("date", ">=", boundary),
-                    ("account_move_id", "!=", False),
+                    ("state", "=", "done"),
                 ]
             )._sync_entry_amount_currency()
         return changed_moves

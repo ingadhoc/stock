@@ -237,6 +237,8 @@ class StockMove(models.Model):
         Done after the fact: the core books that entry once the move is valued, and later
         moves it on the balance only (``_update_accounting_entries``, inside ``_set_value``,
         before the value in currency is recomputed).
+
+        The cost of goods sold of their invoices follows too.
         """
         for move in self.filtered("account_move_id"):
             currency = move.with_company(move.company_id).valuation_currency_id
@@ -255,6 +257,8 @@ class StockMove(models.Model):
                     line.with_context(check_move_validity=False).write(
                         {"currency_id": currency.id, "amount_currency": amount_currency, "balance": line.balance}
                     )
+        valued_moves = self.filtered(lambda move: move.with_company(move.company_id).valuation_currency_id)
+        valued_moves.cogs_aml_ids.cogs_origin_id._sync_cogs_amount_currency()
 
     def _convert_to_valuation_currency(self, amount, date):
         # The valuation currency is company-dependent: resolved off the move's own company,
