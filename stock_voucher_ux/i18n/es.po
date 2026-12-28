@@ -50,9 +50,19 @@ msgstr "El número de remito %s excede el rango especificado en el CAI. Actualic
 
 #. module: stock_voucher_ux
 #. odoo-python
-#: code:addons/stock_voucher_ux/controllers/main.py:0
-msgid "The delivery slip could not be generated with its numbers, so no number was assigned. Please print it again."
-msgstr "No se pudo generar el remito con sus números, así que no se asignó ninguno. Vuelva a imprimirlo."
+#: code:addons/stock_voucher_ux/models/ir_actions_report.py:0
+msgid ""
+"The delivery slip could not be generated with its numbers, so no number was assigned.\n"
+"%s"
+msgstr ""
+"No se pudo generar el remito con sus números, así que no se asignó ninguno.\n"
+"%s"
+
+#. module: stock_voucher_ux
+#. odoo-python
+#: code:addons/stock_voucher_ux/models/ir_actions_report.py:0
+msgid "The report is not a PDF. Please print it again."
+msgstr "El reporte no es un PDF. Vuelva a imprimirlo."
 
 #. module: stock_voucher_ux
 #. odoo-python
