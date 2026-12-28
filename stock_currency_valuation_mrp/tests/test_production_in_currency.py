@@ -29,6 +29,7 @@ class TestProductionInCurrency(TestStockCurrencyValuationCommon):
             {
                 "product_tmpl_id": finished.product_tmpl_id.id,
                 "product_qty": 1,
+                "extra_cost": extra_cost,
                 "bom_line_ids": [Command.create({"product_id": self.product.id, "product_qty": 2})],
                 "byproduct_ids": byproduct
                 and [Command.create({"product_id": byproduct.id, "product_qty": 1, "cost_share": cost_share})],
@@ -36,7 +37,7 @@ class TestProductionInCurrency(TestStockCurrencyValuationCommon):
         )
         with freeze_time(self.DAY_3):
             production = self.env["mrp.production"].create(
-                {"product_id": finished.id, "bom_id": bom.id, "product_qty": 1, "extra_cost": extra_cost}
+                {"product_id": finished.id, "bom_id": bom.id, "product_qty": 1}
             )
             production.action_confirm()
             form = Form(production)
@@ -75,49 +76,133 @@ class TestProductionInCurrency(TestStockCurrencyValuationCommon):
         self._assert_almost(byproduct_move.value, 575.0)
         self._assert_almost(byproduct_move.value_in_currency, 0.55)
 
+    def _subcontract(self, finished, inverse_rate, date_str, price_unit=500, currency=None):
+        """Receive 1 finished product made by the subcontractor out of 2 components."""
+        if "is_subcontract" not in self.env["stock.move"]._fields:
+            raise unittest.SkipTest("mrp_subcontracting is not installed")
+        self.env["mrp.bom"].create(
+            {
+                "product_tmpl_id": finished.product_tmpl_id.id,
+                "product_qty": 1,
+                "type": "subcontract",
+                "subcontractor_ids": [Command.set(self.vendor.ids)],
+                "bom_line_ids": [Command.create({"product_id": self.product.id, "product_qty": 2})],
+            }
+        )
+        with freeze_time(date_str):
+            order = self.env["purchase.order"].create(
+                {
+                    "partner_id": self.vendor.id,
+                    "currency_id": (currency or self.company_currency).id,
+                    "order_line": [
+                        Command.create(
+                            {
+                                "product_id": finished.id,
+                                "product_qty": 1,
+                                "price_unit": price_unit,
+                                "uom_id": self.uom_unit.id,
+                                "tax_ids": [Command.clear()],
+                            }
+                        )
+                    ],
+                }
+            )
+            order.button_confirm()
+            receipt = order.picking_ids
+            if inverse_rate:
+                receipt.inverse_currency_rate = inverse_rate
+            receipt.move_ids.quantity = 1
+            receipt.move_ids.picked = True
+            receipt.button_validate()
+        production = self.env["mrp.production"].search([("product_id", "=", finished.id)])
+        self.assertEqual(production.state, "done")
+        return order, production.move_finished_ids
+
+    def _bill(self, order, date_str, price_unit):
+        with freeze_time(date_str):
+            bill = self.env["account.move"].browse(order.action_create_invoice()["res_id"])
+            bill.invoice_date = date_str
+            bill.invoice_line_ids.write({"price_unit": price_unit, "tax_ids": [Command.clear()]})
+            bill.action_post()
+        return bill
+
     def test_subcontracted_service_at_the_receipt_rate(self):
         """The subcontractor's service comes in at the rate of the receipt, like any other
         purchase, not at the rate of the day: USD 2 of components plus 500 at 1000."""
-        if "is_subcontract" not in self.env["stock.move"]._fields:
-            raise unittest.SkipTest("mrp_subcontracting is not installed")
         self._purchase_receipt(10, 1000.0, self.INVERSE_D1, self.DAY_1)
         for category in (self.fifo_category, self.category):
             with self.subTest(cost_method=category.property_cost_method):
                 finished = self._finished_product(f"Mesa {category.property_cost_method}", category)
-                self.env["mrp.bom"].create(
-                    {
-                        "product_tmpl_id": finished.product_tmpl_id.id,
-                        "product_qty": 1,
-                        "type": "subcontract",
-                        "subcontractor_ids": [Command.set(self.vendor.ids)],
-                        "bom_line_ids": [Command.create({"product_id": self.product.id, "product_qty": 2})],
-                    }
-                )
-                with freeze_time(self.DAY_3):
-                    order = self.env["purchase.order"].create(
-                        {
-                            "partner_id": self.vendor.id,
-                            "order_line": [
-                                Command.create(
-                                    {
-                                        "product_id": finished.id,
-                                        "product_qty": 1,
-                                        "price_unit": 500,
-                                        "product_uom_id": self.uom_unit.id,
-                                    }
-                                )
-                            ],
-                        }
-                    )
-                    order.button_confirm()
-                    receipt = order.picking_ids
-                    receipt.inverse_currency_rate = self.INVERSE_D1
-                    receipt.move_ids.quantity = 1
-                    receipt.move_ids.picked = True
-                    receipt.button_validate()
-                production = self.env["mrp.production"].search([("product_id", "=", finished.id)])
-                self.assertEqual(production.state, "done")
-                move = production.move_finished_ids
+                _order, move = self._subcontract(finished, self.INVERSE_D1, self.DAY_3)
                 self._assert_almost(move.value, 2500.0)
                 self._assert_almost(move.value_in_currency, 2.5)
                 self._assert_almost(finished.with_company(self.company).total_value_in_currency, 2.5)
+
+    def test_subcontracted_service_billed_later_at_another_price(self):
+        """The bill changes the service from 500 to 1500 and is dated a day of 1500: USD 2 of
+        components plus USD 1 of service."""
+        self._purchase_receipt(10, 1000.0, self.INVERSE_D1, self.DAY_1)
+        finished = self._finished_product("Mesa", self.fifo_category)
+        order, move = self._subcontract(finished, 0, self.DAY_2)
+        self._assert_almost(move.value, 2500.0)
+        self._assert_almost(move.value_in_currency, 2.42)
+
+        self._bill(order, self.DAY_3, 1500.0)
+
+        self._assert_almost(move.value, 3500.0)
+        self._assert_almost(move.value_in_currency, 3.0)
+
+    def test_subcontracted_service_in_the_valuation_currency(self):
+        """A service bought at USD 3 counts as USD 3, billed or not, whatever the rate."""
+        self._purchase_receipt(10, 1000.0, self.INVERSE_D1, self.DAY_1)
+        finished = self._finished_product("Mesa", self.fifo_category)
+        order, move = self._subcontract(finished, 0, self.DAY_2, price_unit=3, currency=self.secondary_currency)
+        self._assert_almost(move.value, 5600.0)
+        self._assert_almost(move.value_in_currency, 5.0)
+
+        self._bill(order, self.DAY_3, 3)
+
+        self._assert_almost(move.value, 6500.0)
+        self._assert_almost(move.value_in_currency, 5.0)
+
+    def test_component_corrected_in_currency_reaches_what_was_made_with_it(self):
+        """A correction in currency only of a component already consumed goes on to the table
+        made with it, to the set made with the table and to its delivery. The company
+        currency stays as it was."""
+        for category in (self.fifo_category, self.category):
+            with self.subTest(cost_method=category.property_cost_method):
+                self.product = self._finished_product(f"Tabla {category.property_cost_method}", category)
+                component = self.product
+                _picking, receipt = self._purchase_receipt(10, 1000.0, self.INVERSE_D1, self.DAY_1)
+                table = self._finished_product(f"Mesa {category.property_cost_method}", category)
+                table_move = self._produce(table).move_finished_ids
+                self._produce(table)
+                self.product = table
+                table_set = self._finished_product(f"Juego {category.property_cost_method}", category)
+                set_move = self._produce(table_set).move_finished_ids
+                self.product = table_set
+                _picking, delivery = self._delivery(1, "2024-01-04")
+                self._assert_almost(set_move.value_in_currency, 4.0)
+                self._assert_almost(delivery.value_in_currency, -4.0)
+
+                receipt.value_manual_in_currency = 20.0
+
+                self._assert_almost(component.with_company(self.company).standard_price_in_currency, 2.0)
+                self._assert_almost(table_move.value_in_currency, 4.0)
+                self._assert_almost(set_move.value_in_currency, 8.0)
+                self._assert_almost(delivery.value_in_currency, -8.0)
+                self._assert_almost(table_move.value, 2000.0)
+                self._assert_almost(set_move.value, 4000.0)
+                self._assert_almost(delivery.value, -4000.0)
+
+    def test_component_billed_later_reaches_the_finished_product(self):
+        """The bill of a component already consumed changes both amounts of what was made
+        with it: 1200 a unit instead of 1000, at the rate typed on the receipt."""
+        picking, _receipt = self._purchase_receipt(10, 1000.0, self.INVERSE_D1, self.DAY_1)
+        finished = self._finished_product("Mesa", self.fifo_category)
+        move = self._produce(finished).move_finished_ids
+
+        self._bill(picking.purchase_id, self.DAY_3, 1200.0)
+
+        self._assert_almost(move.value, 2400.0)
+        self._assert_almost(move.value_in_currency, 2.4)
