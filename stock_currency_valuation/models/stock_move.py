@@ -79,15 +79,16 @@ class StockMove(models.Model):
     def _vendor_return_difference_lines(self, line_commands, layer, qty):
         """Lines of the vendor return difference entry with the difference in currency, not the whole return.
 
-        The entry is between the expense and the stock input accounts. When the difference in currency
-        has the opposite sign of the company currency one, it goes on a pair of 0 balance lines.
+        The entry credits the expense and debits the stock input, in that order, and both may be the same
+        account. When the difference in currency has the opposite sign of the company currency one, it goes
+        on a pair of 0 balance lines.
         """
         currency = layer.valuation_currency_id
         company = self.purchase_line_id.company_id
-        stock_input = self.product_id.with_company(company).product_tmpl_id.get_product_accounts()["stock_input"]
         difference = self._get_vendor_return_difference_in_currency(layer, qty)
-        lines = [command[2] for command in line_commands]
-        amounts = [difference if vals["account_id"] == stock_input.id else -difference for vals in lines]
+        expense_vals, input_vals = (command[2] for command in line_commands)
+        lines = [expense_vals, input_vals]
+        amounts = [-difference, difference]
         same_sign = all(
             company.currency_id.compare_amounts(vals["balance"], 0.0) * currency.compare_amounts(amount, 0.0) >= 0
             for vals, amount in zip(lines, amounts)

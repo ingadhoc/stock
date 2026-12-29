@@ -211,19 +211,27 @@ class TestCurrencyCostPaths(TransactionCase):
         )
         if not journal:
             self.skipTest("La compañia no tiene diario general")
-        categ = self.env["product.category"].create(
-            dict(
-                {field: account.id for field, account in accounts.items()},
-                name="Categoria en moneda con cuenta de gasto propia",
-                property_cost_method="average",
-                property_valuation="real_time",
-                property_stock_journal=journal.id,
-                valuation_currency_id=usd.id,
-            )
-        )
+        input_account = accounts["property_stock_account_input_categ_id"]
+        own_expense = accounts["property_account_expense_categ_id"]
         # second receipt at another price and rate: the return leaves at the average cost, not at its receipt cost
-        for second_price, second_rate, usd_difference in ((120.0, 1 / 1400, 40.0), (101.0, 1 / 1300, 2.0)):
-            with self.subTest(second_price=second_price):
+        cases = (
+            (120.0, 1 / 1400, 40.0, own_expense),
+            (101.0, 1 / 1300, 2.0, own_expense),
+            (120.0, 1 / 1400, 40.0, input_account),
+        )
+        for second_price, second_rate, usd_difference, expense_account in cases:
+            with self.subTest(second_price=second_price, same_account=expense_account == input_account):
+                categ = self.env["product.category"].create(
+                    dict(
+                        {field: account.id for field, account in accounts.items()},
+                        name="Categoria en moneda con cuentas propias",
+                        property_account_expense_categ_id=expense_account.id,
+                        property_cost_method="average",
+                        property_valuation="real_time",
+                        property_stock_journal=journal.id,
+                        valuation_currency_id=usd.id,
+                    )
+                )
                 product = self._new_product(f"Producto devuelto al proveedor a {second_price}", categ)
                 first = receive_purchase(self.env, product, 10.0, 100.0, usd, currency_rate=1 / 1400)
                 receive_purchase(self.env, product, 10.0, second_price, usd, currency_rate=second_rate)
@@ -234,15 +242,13 @@ class TestCurrencyCostPaths(TransactionCase):
                 difference_entry = entries - out_layer.account_move_id
                 self.assertEqual(len(difference_entry), 1)
                 lines = difference_entry.line_ids
-                input_lines = lines.filtered(
-                    lambda line: line.account_id == accounts["property_stock_account_input_categ_id"]
-                )
-                expense_lines = lines.filtered(
-                    lambda line: line.account_id == accounts["property_account_expense_categ_id"]
-                )
-                # the return leaves at a higher cost in currency: the stock input account is credited the difference
-                self.assertAlmostEqual(sum(input_lines.mapped("amount_currency")), -usd_difference, places=2)
-                self.assertAlmostEqual(sum(expense_lines.mapped("amount_currency")), usd_difference, places=2)
+                self.assertAlmostEqual(sum(lines.mapped("amount_currency")), 0.0, places=2)
+                if expense_account != input_account:
+                    input_lines = lines.filtered(lambda line: line.account_id == input_account)
+                    expense_lines = lines.filtered(lambda line: line.account_id == expense_account)
+                    # the return leaves at a higher cost in currency: the stock input account is credited the difference
+                    self.assertAlmostEqual(sum(input_lines.mapped("amount_currency")), -usd_difference, places=2)
+                    self.assertAlmostEqual(sum(expense_lines.mapped("amount_currency")), usd_difference, places=2)
                 # the return itself keeps the whole value in currency on the valuation account
                 valuation_lines = out_layer.account_move_id.line_ids.filtered(
                     lambda line: line.account_id == accounts["property_stock_valuation_account_id"]
