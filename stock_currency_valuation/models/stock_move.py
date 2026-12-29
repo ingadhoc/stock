@@ -32,6 +32,9 @@ class StockMove(models.Model):
         layer = self.env["stock.valuation.layer"].browse(svl_id)
         if layer.valuation_currency_id:
             for am_vals in am_vals_list:
+                if self._is_vendor_return_difference_entry(am_vals):
+                    am_vals["line_ids"] = self._vendor_return_difference_lines(am_vals["line_ids"], layer, qty)
+                    continue
                 for line_id in am_vals["line_ids"]:
                     # 0 for native exchange difference lines: the main lines carry the amount
                     sign = self.company_id.currency_id.compare_amounts(line_id[2]["balance"], 0.0)
@@ -42,6 +45,61 @@ class StockMove(models.Model):
                         }
                     )
         return am_vals_list
+
+    def _is_vendor_return_difference_entry(self, am_vals):
+        """purchase_stock adds this entry to a vendor return that leaves at another cost, with no layer of its own."""
+        layer_ids = [svl_id for command in am_vals.get("stock_valuation_layer_ids", []) for svl_id in command[2]]
+        return bool(self.purchase_line_id and layer_ids and not any(layer_ids))
+
+    def _get_vendor_return_difference_in_currency(self, layer, qty):
+        """Same difference purchase_stock books in company currency, with the layers' value in currency."""
+
+        def unit_cost(svl):
+            return svl.value_in_currency / svl.quantity if svl and svl.quantity else 0.0
+
+        def first_layer(move):
+            return move.stock_valuation_layer_ids.filtered(lambda svl: not svl.stock_valuation_layer_id)[:1]
+
+        returned_move = self.origin_returned_move_id
+        move_directions = self.env.context.get("move_directions")
+        if move_directions:
+            is_out_move = move_directions.get(self.id) and "out" in move_directions.get(self.id)
+        else:
+            is_out_move = self._is_out()
+        if returned_move and is_out_move and self._is_returned(valued_type="out"):
+            new_layer, old_layer = layer, first_layer(returned_move)
+        elif returned_move and returned_move._is_out() and returned_move._is_returned(valued_type="out"):
+            new_layer, old_layer = first_layer(returned_move), first_layer(returned_move.origin_returned_move_id)
+        else:
+            return 0.0
+        if not (new_layer and old_layer):
+            return 0.0
+        return (unit_cost(new_layer) - unit_cost(old_layer)) * qty
+
+    def _vendor_return_difference_lines(self, line_commands, layer, qty):
+        """Lines of the vendor return difference entry with the difference in currency, not the whole return.
+
+        The entry is between the expense and the stock input accounts. When the difference in currency
+        has the opposite sign of the company currency one, it goes on a pair of 0 balance lines.
+        """
+        currency = layer.valuation_currency_id
+        company = self.purchase_line_id.company_id
+        stock_input = self.product_id.with_company(company).product_tmpl_id.get_product_accounts()["stock_input"]
+        difference = self._get_vendor_return_difference_in_currency(layer, qty)
+        lines = [command[2] for command in line_commands]
+        amounts = [difference if vals["account_id"] == stock_input.id else -difference for vals in lines]
+        same_sign = all(
+            company.currency_id.compare_amounts(vals["balance"], 0.0) * currency.compare_amounts(amount, 0.0) >= 0
+            for vals, amount in zip(lines, amounts)
+        )
+        for vals, amount in zip(lines, amounts):
+            vals.update({"currency_id": currency.id, "amount_currency": amount if same_sign else 0.0})
+        commands = [(0, 0, vals) for vals in lines]
+        if not same_sign:
+            commands += [
+                (0, 0, dict(vals, balance=0.0, amount_currency=amount)) for vals, amount in zip(lines, amounts)
+            ]
+        return commands
 
     def product_price_update_before_done(self, forced_qty=None):
         super().product_price_update_before_done(forced_qty=forced_qty)

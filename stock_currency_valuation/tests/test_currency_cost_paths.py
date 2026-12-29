@@ -190,6 +190,67 @@ class TestCurrencyCostPaths(TransactionCase):
         self.assertAlmostEqual(order.picking_ids.move_ids.stock_valuation_layer_ids.value_in_currency, 900.0, places=2)
         self.assertAlmostEqual(product.standard_price_in_currency, 90.0, places=2)
 
+    def test_vendor_return_difference_entry_in_currency(self):
+        """El asiento de la diferencia de una devolucion al proveedor lleva la diferencia en moneda, no toda la devolucion."""
+        usd = self.env.ref("base.USD")
+        if self.company.currency_id == usd:
+            self.skipTest("Con la compañia en USD no hay cotizacion")
+        accounts = {
+            field: self.env["account.account"].create(
+                {"name": f"Cuenta {code}", "code": f"SCV{code}", "account_type": account_type}
+            )
+            for field, code, account_type in (
+                ("property_stock_valuation_account_id", "1", "asset_current"),
+                ("property_stock_account_input_categ_id", "2", "liability_current"),
+                ("property_stock_account_output_categ_id", "3", "asset_current"),
+                ("property_account_expense_categ_id", "4", "expense"),
+            )
+        }
+        journal = self.env["account.journal"].search(
+            [("type", "=", "general"), ("company_id", "=", self.company.id)], limit=1
+        )
+        if not journal:
+            self.skipTest("La compañia no tiene diario general")
+        categ = self.env["product.category"].create(
+            dict(
+                {field: account.id for field, account in accounts.items()},
+                name="Categoria en moneda con cuenta de gasto propia",
+                property_cost_method="average",
+                property_valuation="real_time",
+                property_stock_journal=journal.id,
+                valuation_currency_id=usd.id,
+            )
+        )
+        # second receipt at another price and rate: the return leaves at the average cost, not at its receipt cost
+        for second_price, second_rate, usd_difference in ((120.0, 1 / 1400, 40.0), (101.0, 1 / 1300, 2.0)):
+            with self.subTest(second_price=second_price):
+                product = self._new_product(f"Producto devuelto al proveedor a {second_price}", categ)
+                first = receive_purchase(self.env, product, 10.0, 100.0, usd, currency_rate=1 / 1400)
+                receive_purchase(self.env, product, 10.0, second_price, usd, currency_rate=second_rate)
+                vendor_return = return_picking(self.env, first.picking_ids, 4.0)
+
+                out_layer = vendor_return.move_ids.stock_valuation_layer_ids
+                entries = vendor_return.move_ids.account_move_ids
+                difference_entry = entries - out_layer.account_move_id
+                self.assertEqual(len(difference_entry), 1)
+                lines = difference_entry.line_ids
+                input_lines = lines.filtered(
+                    lambda line: line.account_id == accounts["property_stock_account_input_categ_id"]
+                )
+                expense_lines = lines.filtered(
+                    lambda line: line.account_id == accounts["property_account_expense_categ_id"]
+                )
+                # the return leaves at a higher cost in currency: the stock input account is credited the difference
+                self.assertAlmostEqual(sum(input_lines.mapped("amount_currency")), -usd_difference, places=2)
+                self.assertAlmostEqual(sum(expense_lines.mapped("amount_currency")), usd_difference, places=2)
+                # the return itself keeps the whole value in currency on the valuation account
+                valuation_lines = out_layer.account_move_id.line_ids.filtered(
+                    lambda line: line.account_id == accounts["property_stock_valuation_account_id"]
+                )
+                self.assertAlmostEqual(
+                    sum(valuation_lines.mapped("amount_currency")), out_layer.value_in_currency, places=2
+                )
+
     def test_return_of_a_purchase_return_keeps_currency_cost(self):
         """Lo que vuelve del proveedor entra con los pesos y el costo en moneda con que salio."""
         usd = self.env.ref("base.USD")
