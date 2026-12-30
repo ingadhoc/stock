@@ -88,7 +88,9 @@ class StockMoveValuation(models.TransientModel):
     def _get_aml_vals_for_key(self, key, balance):
         """Add the secondary-currency amount to the journal items of this key: the
         valuation line carries the balance in currency and the counterpart its opposite,
-        so the entry adds up to zero in both currencies."""
+        so the entry adds up to zero in both currencies. When the two amounts go opposite
+        ways no line can carry both: the one in currency goes on its own lines, with no
+        balance, as in the closing."""
         aml_vals = super()._get_aml_vals_for_key(key, balance)
         currency = self._get_key_valuation_currency(key)
         if not currency or currency == self.company_id.currency_id:
@@ -97,7 +99,11 @@ class StockMoveValuation(models.TransientModel):
         if currency.is_zero(balance_in_currency):
             return aml_vals
         valuation_account = key[0]
-        for vals in aml_vals:
+        currency_vals = aml_vals
+        if not self.company_id._amount_currency_fits_balance(balance, balance_in_currency):
+            currency_vals = [dict(vals, balance=0.0) for vals in aml_vals]
+            aml_vals = aml_vals + currency_vals
+        for vals in currency_vals:
             vals["currency_id"] = currency.id
             if vals["account_id"] == valuation_account.id:
                 vals["amount_currency"] = balance_in_currency

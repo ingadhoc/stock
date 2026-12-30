@@ -187,3 +187,26 @@ class TestWizardAmountCurrency(TestStockCurrencyValuationCommon):
         self.assertEqual(valuation_line.currency_id, self.secondary_currency)
         self._assert_almost(valuation_line.amount_currency, move.value_in_currency)
         self._assert_balanced_per_currency(entry)
+
+    def test_amounts_going_opposite_ways(self):
+        """Up in company currency and down in the other: the entry posts, with the amount
+        in currency on its own lines."""
+        _picking, move = self._purchase_receipt(10, 1000.0, self.INVERSE_D1, self.DAY_1)
+        self._wizard_for(move).action_post()
+        adjustment = self.env["product.value"].create(
+            {"move_id": move.id, "company_id": self.company.id, "value": 12000.0, "value_in_currency": 8.0}
+        )
+        wizard = (
+            self.env["stock.move.valuation"]
+            .with_context(default_product_value_ids=adjustment.ids)
+            .create({"journal_id": self.journal.id})
+        )
+        self._assert_almost(wizard.total, 2000.0)
+        wizard.action_post()
+
+        entry = adjustment.account_move_id
+        valuation_lines = entry.line_ids.filtered(lambda line: line.account_id == self.valuation_account)
+        self._assert_almost(sum(valuation_lines.mapped("balance")), 2000.0)
+        in_currency = valuation_lines.filtered(lambda line: line.currency_id == self.secondary_currency)
+        self._assert_almost(sum(in_currency.mapped("amount_currency")), -2.0)
+        self._assert_balanced_per_currency(entry)
