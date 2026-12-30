@@ -1,6 +1,7 @@
 from . import common
 from . import test_combined_walkthrough
 from . import test_inventory_adjustment
+from . import test_receipt_at_zero_cost
 from . import test_landed_cost_currency
 from . import test_receipt_before_bill
 from . import test_delivery_and_return
@@ -16,3 +17,9 @@ from . import test_fifo_value_in_currency
 from . import test_wizard_amount_currency
 from . import test_closing_amount_currency
 from . import test_inert_without_valuation_currency
+from . import test_correction_in_currency
+from . import test_purchase_value_in_currency
+from . import test_entry_amount_currency
+from . import test_price_difference_in_currency
+from . import test_accrual_amount_currency
+from . import test_cogs_amount_currency
