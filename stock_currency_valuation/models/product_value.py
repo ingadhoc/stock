@@ -47,6 +47,18 @@ class ProductValue(models.Model):
                     product_value.company_id
                 ).valuation_currency_id.id
 
+    @api.model
+    def default_get(self, fields):
+        """The "Adjust Valuation" dialog opens with the amounts in force of the move, so
+        changing only one of them keeps the other."""
+        defaults = super().default_get(fields)
+        move = self.env["stock.move"].browse(defaults.get("move_id"))
+        if move:
+            for field in ("value", "value_in_currency"):
+                if field in fields:
+                    defaults.setdefault(field, move[field])
+        return defaults
+
     @api.model_create_multi
     def create(self, vals_list):
         """Override create to set default values from product's standard_price if not provided"""
