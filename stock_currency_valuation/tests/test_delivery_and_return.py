@@ -138,3 +138,45 @@ class TestDeliveryAndReturn(TestStockCurrencyValuationCommon):
 
         self.assertAlmostEqual(move.value, 30000, places=2)
         self.assertAlmostEqual(move.value_in_currency, 30, places=2)
+
+    def test_goods_received_again_take_the_rate_of_the_original_receipt(self):
+        """The rate of the day changed since: the goods come back at the one they came in
+        with, as the company value is still the purchase's."""
+        receipt, _move = self._purchase_receipt(
+            qty=10, price_unit=1000, inverse_rate=self.INVERSE_D1, date_str=self.DAY_1
+        )
+        vendor_return, _out_move = self._return(receipt, qty=4, date_str=self.DAY_2)
+
+        _picking, move = self._return(vendor_return, qty=4, date_str=self.DAY_3)
+
+        self.assertAlmostEqual(move.value, 4000, places=2)
+        self.assertAlmostEqual(move.value_in_currency, 4, places=2)
+
+    def test_goods_received_again_after_the_bill(self):
+        """With no manual rate the original receipt is valued at the rate of its bill."""
+        receipt, original_move = self._purchase_receipt(qty=10, price_unit=1000, inverse_rate=0, date_str=self.DAY_1)
+        with freeze_time(self.DAY_2):
+            order = original_move.purchase_line_id.order_id
+            bill = self.env["account.move"].browse(order.action_create_invoice()["res_id"])
+            bill.invoice_date = self.DAY_2
+            bill.action_post()
+        self.assertAlmostEqual(original_move.value_in_currency, 8.33, places=2)
+        vendor_return, _out_move = self._return(receipt, qty=4, date_str=self.DAY_2)
+
+        _picking, move = self._return(vendor_return, qty=4, date_str=self.DAY_3)
+
+        self.assertAlmostEqual(move.value, 4000, places=2)
+        self.assertAlmostEqual(move.value_in_currency, 3.33, places=2)
+
+    def test_goods_received_again_with_a_manual_rate(self):
+        receipt, _move = self._purchase_receipt(
+            qty=10, price_unit=1000, inverse_rate=self.INVERSE_D1, date_str=self.DAY_1
+        )
+        vendor_return, _out_move = self._return(receipt, qty=4, date_str=self.DAY_2)
+        with freeze_time(self.DAY_3):
+            picking = vendor_return._create_return()
+            picking.inverse_currency_rate = 2000.0
+            picking.move_ids.write({"product_uom_qty": 4, "quantity": 4, "picked": True})
+            picking.button_validate()
+
+        self.assertAlmostEqual(picking.move_ids.value_in_currency, 2, places=2)

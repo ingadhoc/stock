@@ -352,7 +352,8 @@ class StockMove(models.Model):
           currency amount comes from the bill;
         - billed, otherwise: the bill's company currency amount at the bill date;
         - not billed: the order's price if the order is in the valuation currency, or the
-          company currency amount at the move date.
+          company currency amount at the move date. Goods sent back to the vendor and
+          received again take the rate of the original receipt.
 
         ``quantity`` is for a move with no valued quantity of its own (the receipt of a
         subcontracted product).
@@ -389,8 +390,27 @@ class StockMove(models.Model):
             if order_in_currency:
                 value += not_billed_qty * self._get_purchase_price_unit_in_order_currency()
             else:
-                value += self._convert_to_valuation_currency(base_value - billed_value, self.date)
+                not_billed_value = base_value - billed_value
+                original_rate = self._get_original_receipt_rate()
+                if original_rate is None:
+                    value += self._convert_to_valuation_currency(not_billed_value, self.date)
+                else:
+                    value += not_billed_value * original_rate
         return currency.round(value)
+
+    def _get_original_receipt_rate(self):
+        """Rate the original receipt was valued at, when this move receives again what was
+        sent back to the vendor, or ``None``. Manual values and landed costs are left out,
+        as the company value of this move is the purchase's."""
+        self.ensure_one()
+        vendor_return = self.origin_returned_move_id
+        receipt = vendor_return.origin_returned_move_id
+        if not vendor_return.is_out or not receipt.is_in or not receipt.purchase_line_id:
+            return None
+        if receipt.picking_id.currency_rate:
+            return receipt.picking_id.currency_rate
+        value = receipt._get_value_data(ignore_manual_update=True, add_extra_value=False)["value"]
+        return receipt._get_purchase_value_in_currency(value) / value if value else None
 
     def _get_purchase_price_unit_in_order_currency(self):
         """``purchase.order.line._get_stock_move_price_unit`` without the conversion to the
