@@ -24,6 +24,8 @@ Si el valor en moneda de un componente cambia después de producir (una factura,
 
 Al desarmar una fabricación, los componentes vuelven al valor en moneda con que salieron.
 
+El costo de venta de un kit lleva en la moneda secundaria la suma de sus componentes, como en la moneda de la compañía. Lo define la categoría del kit: si no tiene moneda de valuación, el costo de venta queda solo en la moneda de la compañía. Un componente sin moneda, o con otra, se convierte a la cotización de la fecha de su entrega.
+
 Limitación: un componente valuado por lote o número de serie sale en 0 en la moneda secundaria, así que el terminado entra sin ese valor.
 
 Installation
