@@ -2,7 +2,7 @@
 # For copyright and license notices, see __manifest__.py file in module root
 # directory
 ##############################################################################
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests.common import TransactionCase, tagged
 
 
@@ -81,18 +81,71 @@ class TestSerialQuantity(TransactionCase):
         return picking
 
     def test_a_transfer_still_cannot_exceed_the_initial_demand(self):
-        """The constraint of the module keeps working under its own name."""
+        """The excess is refused when validating, not while the quantity is edited."""
         picking = self._create_blocked_transfer()
+        picking.move_ids.quantity = 2
 
-        with self.assertRaises(ValidationError) as error:
-            picking.move_ids.quantity = 2
+        with self.assertRaises(UserError) as error:
+            picking.button_validate()
         self.assertIn("initial demand", str(error.exception))
 
     def test_a_small_excess_follows_the_product_unit_digits(self):
         """An excess below 0.005 is refused when Product Unit has 3 digits."""
         self.env.ref("uom.decimal_product_uom").digits = 3
         picking = self._create_blocked_transfer()
+        picking.move_ids.quantity = 1.004
 
-        with self.assertRaises(ValidationError) as error:
-            picking.move_ids.quantity = 1.004
+        with self.assertRaises(UserError) as error:
+            picking.button_validate()
         self.assertIn("initial demand", str(error.exception))
+
+    def test_the_number_of_packages_is_still_required(self):
+        """Both checks of button_validate apply, not only the one on the demand."""
+        picking = self._create_blocked_transfer()
+        picking.picking_type_id.restrict_number_package = True
+        picking.picking_type_id.number_of_packages = False
+        picking.move_ids.quantity = 1
+
+        with self.assertRaises(UserError) as error:
+            picking.button_validate()
+        self.assertIn("number of packages", str(error.exception))
+
+    def test_a_partial_receipt_can_be_split_and_merged(self):
+        """Leaving the Barcode app splits a partially received move and merges it back: the
+        lines join the move before its demand is restored, which is not an excess."""
+        picking_type = self.env.ref("stock.picking_type_in")
+        picking_type.block_additional_quantity = True
+        suppliers = self.env.ref("stock.stock_location_suppliers")
+        lot_product = self.env["product.product"].create(
+            {"name": "Lot Product", "is_storable": True, "tracking": "lot"}
+        )
+        picking = self.env["stock.picking"].create(
+            {
+                "picking_type_id": picking_type.id,
+                "location_id": suppliers.id,
+                "location_dest_id": self.location.id,
+                "move_ids": [
+                    (
+                        0,
+                        0,
+                        {
+                            "product_id": lot_product.id,
+                            "product_uom_qty": 30,
+                            "location_id": suppliers.id,
+                            "location_dest_id": self.location.id,
+                        },
+                    )
+                ],
+            }
+        )
+        picking.action_confirm()
+        move = picking.move_ids
+        move.move_line_ids.write({"lot_name": "LOT-1", "quantity": 25, "picked": True})
+        self.env.flush_all()
+
+        pending = move._create_backorder()
+        pending._merge_moves(merge_into=move)
+
+        self.assertEqual(picking.move_ids, move)
+        self.assertEqual(move.product_uom_qty, 30)
+        self.assertEqual(move.move_line_ids.filtered("lot_name").quantity, 25)

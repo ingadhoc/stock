@@ -48,6 +48,27 @@ class StockPicking(models.Model):
                 )
             )
 
+        # Not a constraint on the quantity: splitting or merging a move goes through
+        # quantities that are only temporarily above the demand.
+        for move in self.move_ids:
+            if (
+                move.picking_id.picking_type_id.block_additional_quantity
+                and move.state not in ("draft", "cancel")
+                and move.product_uom.compare(move.quantity, move.product_uom_qty) > 0
+            ):
+                raise UserError(
+                    _(
+                        "Cannot transfer more than initial demand!\n\n"
+                        "Product: %(product)s\n"
+                        "Initial Demand: %(demand)s\n"
+                        "Attempted Transfer: %(quantity)s\n\n"
+                        "Please update the source document (Purchase/Sales Order) to increase quantities.",
+                        product=move.product_id.display_name,
+                        demand=move.product_uom_qty,
+                        quantity=move.quantity,
+                    )
+                )
+
         return super().button_validate()
 
     @api.ondelete(at_uninstall=False)
