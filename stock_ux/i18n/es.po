@@ -202,6 +202,28 @@ msgstr ""
 "Movimientos afectados: %s"
 
 #. module: stock_ux
+#. odoo-python
+#: code:addons/stock_ux/models/stock_picking.py:0
+msgid ""
+"Cannot transfer more than initial demand!\n"
+"\n"
+"Product: %(product)s\n"
+"Initial Demand: %(demand)s\n"
+"Attempted Transfer: %(quantity)s\n"
+"\n"
+"Please update the source document (Purchase/Sales Order) to increase "
+"quantities."
+msgstr ""
+"¡No se puede transferir más que la demanda inicial!\n"
+"\n"
+"Producto: %(product)s\n"
+"Demanda inicial: %(demand)s\n"
+"Cantidad a transferir: %(quantity)s\n"
+"\n"
+"Actualice el documento de origen (orden de compra o de venta) para aumentar "
+"las cantidades."
+
+#. module: stock_ux
 #: model:ir.model.fields,help:stock_ux.field_stock_warehouse_orderpoint__rotation
 msgid ""
 "Cantidades entregadas a clientes en los últimos 120 días dividido por 4 para "
@@ -1563,12 +1585,6 @@ msgid ""
 msgstr ""
 "No se puede duplicar una selección porque la opción «Bloquear cantidad "
 "adicional» está activada en el tipo de selección «%(name)s»"
-
-#. module: stock_ux
-#. odoo-python
-#: code:addons/stock_ux/models/stock_move.py:0
-msgid "You can not transfer more than the initial demand!"
-msgstr "No puede transferir más de la demanda inicial!"
 
 #. module: stock_ux
 #. odoo-python

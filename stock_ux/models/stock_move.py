@@ -4,7 +4,6 @@
 ##############################################################################
 from odoo import Command, _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
-from odoo.tools import float_compare
 
 
 class StockMove(models.Model):
@@ -52,20 +51,6 @@ class StockMove(models.Model):
                 rec.origin_description = rec.product_id.name
             else:
                 rec.origin_description = rec.description_picking
-
-    @api.constrains("quantity")
-    def _check_additional_quantity(self):
-        """``_check_quantity`` is core's own method, which it calls at the end of
-        ``_action_done`` to guard that a serial number holds a single unit: naming our
-        constraint the same left that guard out of every move."""
-        precision = self.env["decimal.precision"].precision_get("Product Unit")
-        if any(
-            self.filtered(
-                lambda x: x.picking_id.picking_type_id.block_additional_quantity
-                and float_compare(x.product_uom_qty, x.quantity, precision_digits=precision) == -1
-            )
-        ):
-            raise ValidationError(_("You can not transfer more than the initial demand!"))
 
     def action_view_linked_record(self):
         """This function returns an action that display existing sales order

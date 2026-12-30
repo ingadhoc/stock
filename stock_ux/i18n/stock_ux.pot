@@ -182,6 +182,20 @@ msgid ""
 msgstr ""
 
 #. module: stock_ux
+#. odoo-python
+#: code:addons/stock_ux/models/stock_picking.py:0
+msgid ""
+"Cannot transfer more than initial demand!\n"
+"\n"
+"Product: %(product)s\n"
+"Initial Demand: %(demand)s\n"
+"Attempted Transfer: %(quantity)s\n"
+"\n"
+"Please update the source document (Purchase/Sales Order) to increase "
+"quantities."
+msgstr ""
+
+#. module: stock_ux
 #: model:ir.model.fields,help:stock_ux.field_stock_warehouse_orderpoint__rotation
 msgid ""
 "Cantidades entregadas a clientes en los últimos 120 días dividido por 4 para"
@@ -1481,12 +1495,6 @@ msgstr ""
 msgid ""
 "You can not duplicate a Picking because \"Block Additional Quantity\" is "
 "enabled on the picking type \"%(name)s\""
-msgstr ""
-
-#. module: stock_ux
-#. odoo-python
-#: code:addons/stock_ux/models/stock_move.py:0
-msgid "You can not transfer more than the initial demand!"
 msgstr ""
 
 #. module: stock_ux
