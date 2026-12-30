@@ -103,7 +103,8 @@ Archivos:
   - otra salida: `-qty × standard_price_in_currency` (costo vigente), negativo como `value`.
   - devolución de cliente, o componente que vuelve al desarmar una fabricación: el valor
     en moneda con que salió, proporcional a la cantidad. Lo devuelto al proveedor y vuelto
-    a recibir se valúa como la compra.
+    a recibir se valúa como la compra, a la cotización de la recepción original salvo que
+    el remito nuevo traiga una manual.
   - ajuste sin picking: `qty × standard_price_in_currency`.
   - compra en la moneda de valuación: el importe de la compra, de la factura o, sin
     factura, de la orden.
