@@ -1,4 +1,4 @@
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 
 from .common import TestStockCurrencyValuationCommon
 
@@ -42,3 +42,29 @@ class TestMoveAdjustmentDefault(TestStockCurrencyValuationCommon):
         move.value_manual_in_currency = move.value_in_currency + 7.0
 
         self._assert_almost(move.value, value_before)
+
+    def _open_adjust_valuation(self, move):
+        action = move.action_adjust_valuation()
+        return Form(self.env["product.value"].with_context(**action["context"]))
+
+    def test_dialog_changing_only_the_company_value(self):
+        _picking, move = self._purchase_receipt(10, 1000.0, self.INVERSE_D1, self.DAY_1)
+
+        dialog = self._open_adjust_valuation(move)
+        self._assert_almost(dialog.value, 10000.0)
+        self._assert_almost(dialog.value_in_currency, 10.0)
+        dialog.value = 12000.0
+        dialog.save()
+
+        self._assert_almost(move.value, 12000.0)
+        self._assert_almost(move.value_in_currency, 10.0)
+
+    def test_dialog_changing_only_the_value_in_currency(self):
+        _picking, move = self._purchase_receipt(10, 1000.0, self.INVERSE_D1, self.DAY_1)
+
+        dialog = self._open_adjust_valuation(move)
+        dialog.value_in_currency = 20.0
+        dialog.save()
+
+        self._assert_almost(move.value, 10000.0)
+        self._assert_almost(move.value_in_currency, 20.0)
