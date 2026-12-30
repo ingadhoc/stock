@@ -298,6 +298,8 @@ class StockMove(models.Model):
                         {"currency_id": currency.id, "amount_currency": amount_currency, "balance": line.balance}
                     )
         valued_moves = self.filtered(lambda move: move.with_company(move.company_id).valuation_currency_id)
+        # Cached empty when the core has just created the lines (no cost when invoiced).
+        valued_moves.invalidate_recordset(["cogs_aml_ids"])
         valued_moves.cogs_aml_ids.cogs_origin_id._sync_cogs_amount_currency()
 
     def _convert_to_valuation_currency(self, amount, date):

@@ -78,6 +78,15 @@ class TestCogsAmountCurrency(TestStockCurrencyValuationCommon):
         self._deliver(order)
         self._assert_cogs(invoice, -4000.0, -4.0)
 
+    def test_invoice_while_the_product_has_no_cost(self):
+        """Invoiced with no cost there is no cost of goods sold: the delivery creates it."""
+        order = self._order()
+        invoice = self._invoice(order)
+        self.assertFalse(invoice.line_ids.filtered(lambda line: line.display_type == "cogs"))
+        self._purchase_receipt(10, 1000.0, self.INVERSE_D1, self.DAY_1)
+        self._deliver(order)
+        self._assert_cogs(invoice, -4000.0, -4.0)
+
     def test_fifo_takes_the_layers_of_the_delivery(self):
         self.category.with_company(self.company).property_cost_method = "fifo"
         self._purchase_receipt(2, 1000.0, self.INVERSE_D1, self.DAY_1)
