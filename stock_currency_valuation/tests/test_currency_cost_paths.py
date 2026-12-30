@@ -190,6 +190,82 @@ class TestCurrencyCostPaths(TransactionCase):
         self.assertAlmostEqual(order.picking_ids.move_ids.stock_valuation_layer_ids.value_in_currency, 900.0, places=2)
         self.assertAlmostEqual(product.standard_price_in_currency, 90.0, places=2)
 
+    def test_landed_cost_after_a_sale_entry_in_currency(self):
+        """Las lineas de lo ya vendido llevan su parte en moneda y la cuenta de valuacion queda igual que las capas."""
+        usd = self.env.ref("base.USD")
+        if self.company.currency_id == usd:
+            self.skipTest("Con la compañia en USD no hay cotizacion")
+        journal = self.env["account.journal"].search(
+            [("type", "=", "general"), ("company_id", "=", self.company.id)], limit=1
+        )
+        if not journal:
+            self.skipTest("La compañia no tiene diario general")
+        # the module supports continental accounting only
+        self.company.anglo_saxon_accounting = False
+        accounts = {
+            field: self.env["account.account"].create(
+                {"name": f"Cuenta {code}", "code": f"SCVLC{code}", "account_type": account_type}
+            )
+            for field, code, account_type in (
+                ("property_stock_valuation_account_id", "1", "asset_current"),
+                ("property_stock_account_input_categ_id", "2", "liability_current"),
+                ("property_stock_account_output_categ_id", "3", "asset_current"),
+                ("property_account_expense_categ_id", "4", "expense"),
+            )
+        }
+        categ = self.env["product.category"].create(
+            dict(
+                {field: account.id for field, account in accounts.items()},
+                name="Categoria en moneda en tiempo real",
+                property_cost_method="average",
+                property_valuation="real_time",
+                property_stock_journal=journal.id,
+                valuation_currency_id=usd.id,
+            )
+        )
+        product = self._new_product("Producto con costo en destino despues de una venta", categ)
+        order = receive_purchase(self.env, product, 10.0, 100.0, usd, currency_rate=1 / 1400)
+        set_on_hand(self.env, product, 6.0)
+
+        cost_product = self.env["product.product"].create({"name": "Flete", "type": "service", "landed_cost_ok": True})
+        landed_cost = self.env["stock.landed.cost"].create(
+            {
+                "picking_ids": [(6, 0, order.picking_ids.ids)],
+                "account_journal_id": journal.id,
+                "currency_rate": 1 / 1400,
+                "cost_lines": [
+                    (
+                        0,
+                        0,
+                        {
+                            "product_id": cost_product.id,
+                            "price_unit": 280000.0,
+                            "split_method": "equal",
+                            "account_id": accounts["property_account_expense_categ_id"].id,
+                        },
+                    )
+                ],
+            }
+        )
+        landed_cost.compute_landed_cost()
+        landed_cost.button_validate()
+
+        # 6 of 10 units are still on hand: the layer takes 120 of the 200 USD
+        layer = landed_cost.stock_valuation_layer_ids
+        self.assertAlmostEqual(layer.value_in_currency, 120.0, places=2)
+        lines = landed_cost.account_move_id.line_ids
+        self.assertEqual(len(lines), 4)
+        self.assertTrue(all(lines.mapped("amount_currency")))
+        self.assertAlmostEqual(sum(lines.mapped("amount_currency")), 0.0, places=2)
+        valuation_lines = lines.filtered(
+            lambda line: line.account_id == accounts["property_stock_valuation_account_id"]
+        )
+        self.assertAlmostEqual(sum(valuation_lines.mapped("amount_currency")), layer.value_in_currency, places=2)
+        output_lines = lines.filtered(
+            lambda line: line.account_id == accounts["property_stock_account_output_categ_id"]
+        )
+        self.assertAlmostEqual(sum(output_lines.mapped("amount_currency")), 80.0, places=2)
+
     def test_return_of_a_purchase_return_keeps_currency_cost(self):
         """Lo que vuelve del proveedor entra con los pesos y el costo en moneda con que salio."""
         usd = self.env.ref("base.USD")
