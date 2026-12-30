@@ -218,3 +218,34 @@ class TestSaleAccrualAmountCurrency(AccrualAmountCurrencyCommon):
         self.assertGreater(line.balance, 0)
         self.assertEqual(line.currency_id, self.secondary_currency)
         self._assert_almost(line.amount_currency, 4.0)
+
+    def _set_cost(self, cost, cost_in_currency):
+        product = self.product.with_company(self.company).with_context(disable_auto_revaluation=True)
+        product.write({"standard_price": cost, "standard_price_in_currency": cost_in_currency})
+
+    def test_negative_cost(self):
+        self._sale(4, deliver=True)
+        self._set_cost(-1000.0, -1.0)
+
+        line = self._sale_stock_line()
+        self._assert_almost(line.balance, 4000.0)
+        self.assertEqual(line.currency_id, self.secondary_currency)
+        self._assert_almost(line.amount_currency, 4.0)
+
+    def test_cost_negative_only_in_currency(self):
+        """No line can carry both: the accrual stays in company currency."""
+        self._sale(4, deliver=True)
+        self._set_cost(1000.0, -1.0)
+
+        line = self._sale_stock_line()
+        self._assert_almost(line.balance, -4000.0)
+        self.assertEqual(line.currency_id, self.company_currency)
+
+    def test_valued_in_the_company_currency(self):
+        self._sale(4, deliver=True)
+        self.category.with_company(self.company).valuation_currency_id = self.company_currency
+        self._set_cost(1000.0, 900.0)
+
+        line = self._sale_stock_line()
+        self.assertEqual(line.currency_id, self.company_currency)
+        self._assert_almost(line.amount_currency, line.balance)

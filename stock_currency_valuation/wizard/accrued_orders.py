@@ -46,15 +46,19 @@ class AccountAccruedOrdersWizard(models.TransientModel):
         # A sale in the valuation currency brings the currency with a zero amount.
         if not currency or (not is_sale and vals.get("currency_id") == currency.id):
             return
-        if company._get_account_valuation_currencies(vals["account_id"]) != currency:
-            vals.update({"currency_id": company.currency_id.id, "amount_currency": vals["debit"] - vals["credit"]})
-            return
         balance = vals["debit"] - vals["credit"]
+        in_company_currency = {"currency_id": company.currency_id.id, "amount_currency": balance}
+        if currency == company.currency_id or company._get_account_valuation_currencies(vals["account_id"]) != currency:
+            vals.update(in_company_currency)
+            return
         if is_sale:
             qty_to_invoice = self._get_accrual_qty_price_and_amount(order_line)[0]
-            # Same quantity the core multiplies by the cost in company currency.
-            amount = abs(qty_to_invoice) * product.standard_price_in_currency
-            amount_currency = currency.round(amount if balance >= 0 else -amount)
+            # Same quantity the core multiplies by the cost in company currency. The cost
+            # can be negative, and not in both currencies.
+            amount_currency = currency.round(-qty_to_invoice * product.standard_price_in_currency)
+            if not company._amount_currency_fits_balance(balance, amount_currency):
+                vals.update(in_company_currency)
+                return
         else:
             amount_currency = company.currency_id._convert(balance, currency, company, accrual_entry_date)
         vals.update({"currency_id": currency.id, "amount_currency": amount_currency})
