@@ -65,4 +65,13 @@ class AdjustmentLines(models.Model):
                     "amount_currency": value_in_currency * -1,
                 }
             )
+            # lines Odoo adds for the quantity already out: same currency share as the first line
+            for line in AccountMoveLine[2:]:
+                line_amount = line[2].get("debit", 0) - line[2].get("credit", 0)
+                line[2].update(
+                    {
+                        "currency_id": valuation_currency_id.id,
+                        "amount_currency": line_amount * value_in_currency / amount,
+                    }
+                )
         return AccountMoveLine
