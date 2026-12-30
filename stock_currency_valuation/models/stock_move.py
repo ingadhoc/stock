@@ -131,8 +131,10 @@ class StockMove(models.Model):
         for move in self.sorted(key=lambda m: (m.date, m.id)):
             if skip_migrated and move.stock_valuation_migrated and (move.is_in or move.is_dropship):
                 continue
-            if move.with_company(move.company_id).valuation_currency_id and move.value:
-                if move.is_dropship or move.is_in:
+            is_incoming = move.is_in or move.is_dropship
+            # Goods received at zero still bring the average cost in currency down.
+            if move.with_company(move.company_id).valuation_currency_id and (move.value or is_incoming):
+                if is_incoming:
                     products_to_recompute_by_company[move.company_id.id].add(move.product_id.id)
 
                 lcs = landed_costs_by_move.get(move, self.env["stock.valuation.adjustment.lines"])
